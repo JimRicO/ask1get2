@@ -23,6 +23,7 @@ export type Database = {
           market_country: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           created_at?: string | null
@@ -46,45 +47,46 @@ export type Database = {
           created_at: string
           dishes_text: string | null
           id: string
-          loved_wines: Json
-          menu_dishes: Json
+          loved_wines: NonNullable<Json>
+          menu_dishes: NonNullable<Json>
           menu_images: string[]
-          ordered_dishes: Json
+          ordered_dishes: NonNullable<Json>
           recommendations: Json | null
           restaurant_name: string | null
           updated_at: string
           user_id: string
-          wine_list_entries: Json
+          wine_list_entries: NonNullable<Json>
           wine_list_images: string[]
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           dishes_text?: string | null
           id?: string
-          loved_wines?: Json
-          menu_dishes?: Json
+          loved_wines?: NonNullable<Json>
+          menu_dishes?: NonNullable<Json>
           menu_images?: string[]
-          ordered_dishes?: Json
+          ordered_dishes?: NonNullable<Json>
           recommendations?: Json | null
           restaurant_name?: string | null
           updated_at?: string
           user_id?: string
-          wine_list_entries?: Json
+          wine_list_entries?: NonNullable<Json>
           wine_list_images?: string[]
         }
         Update: {
           created_at?: string
           dishes_text?: string | null
           id?: string
-          loved_wines?: Json
-          menu_dishes?: Json
+          loved_wines?: NonNullable<Json>
+          menu_dishes?: NonNullable<Json>
           menu_images?: string[]
-          ordered_dishes?: Json
+          ordered_dishes?: NonNullable<Json>
           recommendations?: Json | null
           restaurant_name?: string | null
           updated_at?: string
           user_id?: string
-          wine_list_entries?: Json
+          wine_list_entries?: NonNullable<Json>
           wine_list_images?: string[]
         }
         Relationships: []
@@ -93,21 +95,22 @@ export type Database = {
         Row: {
           created_at: string
           id: string
-          turns: Json
+          turns: NonNullable<Json>
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
-          turns?: Json
+          turns?: NonNullable<Json>
           updated_at?: string
           user_id?: string
         }
         Update: {
           created_at?: string
           id?: string
-          turns?: Json
+          turns?: NonNullable<Json>
           updated_at?: string
           user_id?: string
         }
@@ -127,6 +130,7 @@ export type Database = {
           user_id: string
           wine_id: string
         }
+        ComputedFields: never
         Insert: {
           audio_path?: string | null
           created_at?: string | null
@@ -195,6 +199,7 @@ export type Database = {
           wine_name: string
           wine_type: Database["public"]["Enums"]["wine_type"] | null
         }
+        ComputedFields: never
         Insert: {
           ai_food_pairings?: string[] | null
           ai_tasting_notes?: string | null
@@ -278,6 +283,7 @@ export type Database = {
           wine_name: string
           wine_type: string | null
         }
+        ComputedFields: never
         Insert: {
           country?: string | null
           created_at?: string
