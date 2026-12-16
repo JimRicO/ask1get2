@@ -6,6 +6,7 @@ import {
   researchCocktail,
   scanCocktailLabel,
 } from "@/lib/cocktail-ai.functions";
+import { removeWineBackground } from "@/lib/wine-ai.functions";
 import { shouldResearch } from "@/lib/sommelier-expertise";
 import { getSommelierPrefs } from "@/lib/sommelier-prefs";
 import { mount } from "@/cocktail/runtime.js";
@@ -18,6 +19,7 @@ import "@/cocktail/fonts.css";
 export default function Cocktail() {
   const router = useRouter();
   const host = useRef<HTMLDivElement>(null);
+  const clean = useServerFn(removeWineBackground);
   const scan = useServerFn(scanCocktailLabel);
   const research = useServerFn(researchCocktail);
   const [account, setAccount] = useState<string>();
@@ -64,6 +66,8 @@ export default function Cocktail() {
         root,
         {
           ...store,
+          clean: async (imageUrl) =>
+            (await clean({ data: { imageUrl } })).processedImage,
           scan: (photo) => scan({ data: { photo } }),
           autoResearch: () => shouldResearch(getSommelierPrefs()),
           research: (kind, query, options = {}) => {
@@ -75,6 +79,7 @@ export default function Cocktail() {
                 query,
                 label: options.label,
                 withPhoto: options.withPhoto,
+                photoOnly: options.photoOnly,
               },
             });
           },
@@ -110,7 +115,7 @@ export default function Cocktail() {
       urls.forEach((url) => URL.revokeObjectURL(url));
       setReady(false);
     };
-  }, [account, router, research, scan]);
+  }, [account, router, research, scan, clean]);
   return (
     <>
       {!ready && (

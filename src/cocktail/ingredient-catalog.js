@@ -1,4 +1,6 @@
-import { ingredientKey } from "./bar.js";
+import { styles, labels } from "./extended-catalog.js";
+import { photoCredits } from "./photo-credits.js";
+import { ingredientKey, recognize } from "./bar.js";
 import { normalize } from "./recipes.js";
 import { products } from "./bottles.js";
 
@@ -33,6 +35,7 @@ export const quickNames = [
 
 // Image stem, short profile and a mixing tip. Artwork credits are shown alongside each reference.
 const classic = {
+  ...styles,
   gin: [
     "gin",
     "Juniper · Botanical",
@@ -530,10 +533,10 @@ const compact = (s) =>
     .replace(/\s*\b\d+(?:\s+\d+)?\s*(?:ml|cl|l|oz)$/, "")
     .replaceAll(" ", "");
 const brands = new Map();
-for (const [file, base, aliases, flavor, tip] of branded) {
+for (const [file, base, aliases, flavor, tip] of [...branded, ...labels]) {
   const [, profile, uses] = classic[base];
   for (const alias of aliases.split("|")) {
-    for (const title of [alias, alias + " " + base]) {
+    for (const title of [alias, alias + " " + base, base + " " + alias]) {
       brands.set(compact(title), {
         file,
         base,
@@ -544,8 +547,34 @@ for (const [file, base, aliases, flavor, tip] of branded) {
   }
 }
 const typeFamilies = [
-  ["gin", "old tom gin", "london dry gin"],
-  ["rum", "white rum", "spiced rum", "dark rum"],
+  [
+    "gin",
+    "old tom gin",
+    "london dry gin",
+    "cape fynbos gin",
+    "cruxland gin",
+    "blind tiger green gin",
+  ],
+  [
+    "rum",
+    "white rum",
+    "spiced rum",
+    "dark rum",
+    "aged rum",
+    "rhum agricole",
+    "aged rhum agricole",
+  ],
+  ["rum punch", "passion fruit rum punch", "punch", "rhum punch"],
+  ["tequila", "cristalino tequila", "tequila cristalino"],
+  [
+    "vermouth",
+    "bianco vermouth",
+    "dry vermouth",
+    "sweet vermouth",
+    "noilly prat vermouth",
+  ],
+  ["pandan liqueur", "liqueur", "pandan"],
+  ["black raspberry liqueur", "raspberry liqueur", "liqueur", "chambord"],
   [
     "whiskey",
     "scotch",
@@ -553,6 +582,7 @@ const typeFamilies = [
     "rye whiskey",
     "irish whiskey",
     "tennessee whiskey",
+    "canadian whiskey",
   ],
   ["champagne", "sparkling wine"],
   ["coffee liqueur", "kahlua"],
@@ -569,7 +599,38 @@ const typeFamilies = [
   ],
   ["aperitif", "aperol", "campari"],
 ];
-function local(file, profile, tip, exact) {
+const styleAliases = new Map(
+  Object.entries({
+    chambord: "black raspberry liqueur",
+    "raspberry liqueur": "black raspberry liqueur",
+    "rhum vanille": "vanilla rum",
+    "rhum arrange vanille": "vanilla rum",
+    "rhum vieux": "aged rum",
+    "rhum ambre": "aged rum",
+    "rhum vieux agricole": "aged rhum agricole",
+    "rhum agricole vieux": "aged rhum agricole",
+    "agricole rum": "rhum agricole",
+    "agricole rhum": "rhum agricole",
+    rhum: "rum",
+    "rhum epice": "spiced rum",
+    "canadian whisky": "canadian whiskey",
+    "rye whisky": "rye whiskey",
+    "tequila cristalino": "cristalino tequila",
+    "liqueur de pandan": "pandan liqueur",
+    "egg nog": "eggnog",
+    "sirop de groseille pays": "hibiscus syrup",
+    "sirop d hibiscus": "hibiscus syrup",
+    "sirop de gwozey peyi": "hibiscus syrup",
+    "rose wine": "rose",
+    "orgeat syrup": "orgeat",
+    "tabasco sauce": "tabasco",
+    strawberries: "strawberry",
+    absinth: "absinthe",
+  }),
+);
+const styleOf = (name) =>
+  styleAliases.get(normalize(name)) || ingredientKey(name);
+function local(file, profile, tip, exact, product = false) {
   const link = products[file];
   return {
     src: "/cocktail-assets/ingredients/" + file + ".webp",
@@ -578,43 +639,56 @@ function local(file, profile, tip, exact) {
       ? "https://mrliquor.com.au/products/" + link
       : "https://www.thecocktaildb.com/",
     paper: !!link,
+    ...photoCredits[file],
     profile,
     tip,
     exact,
+    product,
   };
 }
 export function guideFor({ name = "", label = "" }) {
-  const key = ingredientKey(name),
-    brandedName = compact(label || name);
-  const found = brands.get(brandedName);
+  const key = styleOf(name);
+  const sameName = !label || !name || compact(label) === compact(name);
+  const found = brands.get(compact(label || name));
   if (
     found &&
-    (!label ||
-      !name ||
+    (sameName ||
       key === found.base ||
       typeFamilies.some((f) => f.includes(key) && f.includes(found.base)))
   ) {
-    return local(found.file, found.profile, found.tip, true);
+    return local(found.file, found.profile, found.tip, true, true);
   }
-  const direct = Object.hasOwn(classic, key) ? classic[key] : null;
-  // A known type can still provide mixing notes for a bottle that needs a lookup.
-  if (direct) {
-    const [file, profile, tip] = direct;
-    const exact =
-      (!label || compact(name) === compact(label)) &&
-      (compact(name) === compact(key) || !brands.has(compact(name)));
-    return local(file, profile, tip, exact);
-  }
-  return null;
+  // A free-form scan may put both brand and style in the ingredient field.
+  // Preserve the flavor guide without marking a partial product name as matched.
+  const match = recognize(name);
+  const inferred = match && styleOf(match.name);
+  const direct = Object.hasOwn(classic, key);
+  const style = direct ? key : inferred;
+  if (!style || !Object.hasOwn(classic, style)) return null;
+  const [file, profile, tip] = classic[style];
+  const exact =
+    direct &&
+    !!name &&
+    sameName &&
+    (!match?.label ||
+      compact(name) === compact(key) ||
+      styleAliases.has(normalize(name)));
+  return local(file, profile, tip, exact);
 }
 
 export function lookupNeeded(item) {
-  return item.kind === "ingredient" && !item.research && !guideFor(item)?.exact;
+  if (item.kind !== "ingredient" || guideFor(item)?.exact) return false;
+  return (
+    !item.research || (!item.research.thumbnail && item.photoMode !== "scan")
+  );
 }
 export function searchTerm({ name, label = "" }) {
   const brand = label.trim(),
     type = name.trim();
-  return !type || compact(brand).endsWith(compact(type))
-    ? brand
-    : [brand, type].filter(Boolean).join(" ");
+  if (!brand) return type;
+  const contains = (a, b) =>
+    (" " + normalize(a) + " ").includes(" " + normalize(b) + " ");
+  if (!type || contains(brand, type) || compact(brand).endsWith(compact(type)))
+    return brand;
+  return contains(type, brand) ? type : brand + " " + type;
 }

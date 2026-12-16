@@ -174,3 +174,58 @@ test("background research stays with its owner, keeps the user revision and lose
   expect(await store.saveResearch(item, found)).toBe(false);
   expect((await store.list())[0].label).toBe("Other Gin");
 });
+
+test("a later photo match fills the missing thumbnail and never replaces existing notes or an uploaded photo", async () => {
+  const { store, requests } = fixture();
+  const id = crypto.randomUUID();
+  const research = {
+    summary: "Saved description",
+    sources: ["https://example.org/first"],
+  };
+  const old = await store.change({
+    kind: "ingredient",
+    id,
+    revision: 0,
+    data: {
+      name: "Gin",
+      label: "Example",
+      category: "Spirits",
+      inStock: true,
+      research,
+      photoMode: "bottle",
+    },
+    image: "data:image/jpeg;base64,/9j/AA==",
+  });
+  const thumbnail = {
+    url: "https://cdn.shopify.com/s/files/1/3026/9496/files/Example.jpg?width=260",
+    source: "https://mothercityliquor.co.za/products/example",
+    title: "Example Gin",
+  };
+  expect(
+    await store.saveResearch(old, {
+      summary: "New",
+      sources: ["https://example.org/new"],
+      thumbnail,
+    }),
+  ).toBe(true);
+  expect(requests.at(-1).query).toMatchObject({
+    "payload->research->thumbnail": "is.null",
+    user_id: "eq." + owner,
+    revision: "eq.1",
+  });
+  const restored = (await store.list())[0];
+  expect(restored.photo).toBe(old.photo);
+  expect(restored.research).toEqual({ ...research, thumbnail });
+  expect(restored.photoMode).toBe("bottle");
+  const pinned = await store.change({
+    kind: "ingredient",
+    id,
+    revision: 1,
+    data: { ...restored, photoMode: "scan" },
+  });
+  expect(pinned.photoMode).toBe("scan");
+  expect(pinned.photo).toBe(old.photo);
+  expect(await store.saveResearch(pinned, { ...research, thumbnail })).toBe(
+    false,
+  );
+});

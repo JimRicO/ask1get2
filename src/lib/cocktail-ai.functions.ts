@@ -24,6 +24,7 @@ const researchInput = z.object({
   query: z.string().trim().min(1).max(205),
   label: z.string().trim().max(100).optional(),
   withPhoto: z.boolean().optional(),
+  photoOnly: z.boolean().optional(),
 });
 
 export const scanCocktailLabel = createServerFn({ method: "POST" })
@@ -58,10 +59,14 @@ export const researchCocktail = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((data: unknown) => researchInput.parse(data))
   .handler(async ({ data }) => {
+    if (data.kind === "ingredient" && data.photoOnly) {
+      const thumbnail = await findBottle(data.query, data.label);
+      return thumbnail ? { thumbnail } : null;
+    }
     const task =
       data.kind === "recipe"
         ? `Look up an established cocktail, preferably in the International Bartenders Association or a reputable cocktail publication. Summarize one documented recipe for one serving in your own words. Use plain English mixing names (e.g. Gin, Lime juice, Simple syrup). Use only these units: ${measures.join(", ")}. Amount is a positive decimal number except for "To ..." and "For foam", which require null. Use an empty string for missing garnish or glass. Return {"name":"...","base":"Gin","flavors":["Fresh"],"ingredients":[["Gin",45,"ml"],["Lime juice",15,"ml"]],"garnish":"","glass":"","method":"...","description":"...","research":{"sources":["https://..."]}}.`
-        : 'Look up this exact ingredient or bottle, prioritizing the producer. Give two concise sentences in English on style, flavor and cocktail uses. Return {"summary":"...","sources":["https://..."]}.';
+        : 'Look up this exact ingredient or bottle, prioritizing the producer. Give two concise sentences in English on style, flavor and cocktail uses. Include two short flavor descriptors separated by a middle dot in profile, at most 46 characters. Return {"summary":"...","profile":"... · ...","sources":["https://..."]}.';
     // Photo matches come from actual catalog records, independently of the generated text.
     const picture =
       data.kind === "ingredient" && data.withPhoto

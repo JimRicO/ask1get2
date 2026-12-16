@@ -1,11 +1,17 @@
 import type { cocktailStore } from "./store";
 type Storage = ReturnType<typeof cocktailStore>;
 type Services = Storage & {
+  clean: (imageUrl: string) => Promise<string>;
   scan: (photo: string) => Promise<unknown>;
   research: (
     kind: "ingredient" | "recipe",
     query: string,
-    options?: { automatic?: boolean; label?: string; withPhoto?: boolean },
+    options?: {
+      automatic?: boolean;
+      label?: string;
+      withPhoto?: boolean;
+      photoOnly?: boolean;
+    },
   ) => Promise<unknown>;
   autoResearch: () => boolean;
   go: (hash: string, replace: boolean, recipe: boolean) => void;

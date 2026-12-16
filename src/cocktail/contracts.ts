@@ -61,6 +61,7 @@ const source = z
   });
 const info = z.object({
   summary: z.string().trim().max(800).default(""),
+  profile: z.string().trim().min(2).max(46).optional().catch(undefined),
   sources: z
     .array(z.string())
     .transform((links) =>
@@ -94,6 +95,14 @@ export const recipeData = z.object({
 export const ingredientData = scanResult.extend({
   inStock: z.boolean(),
   research: ingredientResearch.optional(),
+  photoMode: z.enum(["bottle", "scan", "clean"]).optional().catch(undefined),
+  // Only a small derived JPEG can live here. Full scans stay in private Storage.
+  cleanThumb: z
+    .string()
+    .max(90000)
+    .regex(/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+=*$/)
+    .optional()
+    .catch(undefined),
 });
 export const searchedRecipe = recipeData.extend({ research: evidence });
 export function parseResult(text?: string) {

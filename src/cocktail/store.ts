@@ -155,8 +155,14 @@ export function cocktailStore(
     item: { id: string; revision: number },
     found: unknown,
   ) {
-    const research = ingredientResearch.parse(found);
-    const payload = { ...ingredientData.parse(item), research };
+    const saved = ingredientData.parse(item);
+    const result = ingredientResearch.parse(found);
+    if (saved.research && (!result.thumbnail || saved.research.thumbnail))
+      return false;
+    const research = saved.research
+      ? { ...saved.research, thumbnail: result.thumbnail }
+      : result;
+    const payload = { ...saved, research };
     const { data, error } = await client
       .from("cocktail_entries")
       .update({ payload })
@@ -164,7 +170,10 @@ export function cocktailStore(
       .eq("kind", "ingredient")
       .eq("id", item.id)
       .eq("revision", item.revision)
-      .is("payload->research", null)
+      .is(
+        saved.research ? "payload->research->thumbnail" : "payload->research",
+        null,
+      )
       .select("id")
       .maybeSingle();
     return !error && !!data;

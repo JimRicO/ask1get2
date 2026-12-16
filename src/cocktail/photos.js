@@ -29,3 +29,34 @@ export async function preparePhoto(file) {
     URL.revokeObjectURL(url);
   }
 }
+
+// Clean only on request. Never send a private storage URL to the image service.
+export async function cleanedThumbnail(source, clean, signal) {
+  const original = await fetch(source, { signal, cache: "no-store" });
+  if (!original.ok) throw Error("Photo not available");
+  const input = await preparePhoto(
+    new File([await original.blob()], "scan.jpg", { type: "image/jpeg" }),
+  );
+  signal.throwIfAborted();
+  const output = await clean(input.jpeg);
+  signal.throwIfAborted();
+  if (
+    typeof output !== "string" ||
+    output.length > 16000000 ||
+    !/^data:image\/(?:png|jpe?g|webp);base64,/i.test(output)
+  )
+    throw Error("Invalid preview");
+  const blob = await (await fetch(output, { signal })).blob();
+  const { canvas } = await preparePhoto(
+    new File([blob], "bottle.png", { type: blob.type }),
+  );
+  const thumb = document.createElement("canvas");
+  const ratio = Math.min(1, 320 / Math.max(canvas.width, canvas.height));
+  thumb.width = Math.max(1, Math.round(canvas.width * ratio));
+  thumb.height = Math.max(1, Math.round(canvas.height * ratio));
+  thumb.getContext("2d").drawImage(canvas, 0, 0, thumb.width, thumb.height);
+  const small = thumb.toDataURL("image/jpeg", 0.85);
+  if (small.length > 90000 || small.length < 100)
+    throw Error("Invalid thumbnail");
+  return small;
+}

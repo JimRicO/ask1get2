@@ -1,19 +1,28 @@
 import { guideFor, lookupNeeded, searchTerm } from "./ingredient-catalog.js";
 import { esc, icon } from "./format.js";
 
-export function pictureFor(item, guide = guideFor(item)) {
-  if (item.photo) return { src: item.photo, personal: true };
-  if (guide?.exact) return guide;
+// Only a verified product can supersede a scan. A type example (say, some
+// other maker's rum) must never replace the actual bottle.
+function verifiedBottle(item, guide) {
+  if (guide?.product) return guide;
   const web = item.research?.thumbnail;
-  if (web)
-    return {
-      src: web.url,
-      paper: true,
-      source: web.source,
-      credit: "Mr Liquor",
-      title: web.title,
-    };
-  return guide;
+  if (!web) return null;
+  return {
+    src: web.url,
+    paper: true,
+    product: true,
+    source: web.source,
+    credit: new URL(web.source).hostname.replace(/^www\./, ""),
+    title: web.title,
+  };
+}
+
+export function pictureFor(item, guide = guideFor(item)) {
+  const scan = item.photo ? { src: item.photo, personal: true } : null;
+  if (scan && item.photoMode === "scan") return scan;
+  if (item.photoMode === "clean" && item.cleanThumb)
+    return { src: item.cleanThumb, paper: true, cleaned: true };
+  return verifiedBottle(item, guide) || scan || guide;
 }
 
 export function thumbnail(item, guide = guideFor(item)) {
@@ -27,17 +36,22 @@ export function thumbnail(item, guide = guideFor(item)) {
         ? "drop"
         : "bottle";
   if (!picture) return `<span class="thumb ${symbol}">${icon(symbol)}</span>`;
-  const fallback = guide && guide.src !== picture.src ? guide.src : "";
-  return `<span class="thumb ${picture.personal ? "user-art" : "reference-art"} ${picture.paper ? "paper" : ""}"><img src="${esc(picture.src)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-stock-photo data-fallback="${esc(fallback)}" data-paper="${!!guide?.paper}">${icon(symbol)}</span>`;
+  const backup = picture.personal
+    ? verifiedBottle(item, guide) || guide
+    : item.photo
+      ? { src: item.photo, personal: true }
+      : guide;
+  const fallback = backup && backup.src !== picture.src ? backup.src : "";
+  return `<span class="thumb ${picture.personal ? "user-art" : "reference-art"} ${picture.paper ? "paper" : ""}"><img src="${esc(picture.src)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-stock-photo data-fallback="${esc(fallback)}" data-private="${!!backup?.personal}" data-paper="${!!backup?.paper}">${icon(symbol)}</span>`;
 }
 
-// Handle expired private media or unavailable catalog images without a broken-image mark.
 export function onPhotoError(e) {
   const img = e.target;
   if (!img.matches?.("img[data-stock-photo]")) return;
   if (img.dataset.fallback) {
-    img.parentElement.classList.remove("user-art");
-    img.parentElement.classList.add("reference-art");
+    const personal = img.dataset.private === "true";
+    img.parentElement.classList.toggle("user-art", personal);
+    img.parentElement.classList.toggle("reference-art", !personal);
     img.parentElement.classList.toggle("paper", img.dataset.paper === "true");
     img.src = img.dataset.fallback;
     img.dataset.fallback = "";
@@ -47,15 +61,56 @@ export function onPhotoError(e) {
   }
 }
 
+export function profileFor(item, guide = guideFor(item)) {
+  return (
+    (guide?.product && guide.profile) ||
+    item.research?.profile ||
+    guide?.profile ||
+    ""
+  );
+}
 export function guidePanel(item) {
   const guide = guideFor(item),
-    photo = pictureFor(item, guide);
-  if (!guide && !photo?.title) return "";
-  const credit = photo?.source
-    ? `<a href="${esc(photo.source)}" target="_blank" rel="noreferrer noopener">${photo === guide && !guide.exact ? "Example photo" : "Photo"} · ${esc(photo.credit)} ↗</a>`
+    bottle = verifiedBottle(item, guide);
+  const selected = pictureFor(item, guide);
+  const example = !item.photo && !bottle && guide && !guide.exact;
+  const photo = selected?.personal ? bottle : selected;
+  const license = photo?.license
+    ? ` <a href="https://creativecommons.org/licenses/by-sa/${esc(photo.license)}/" target="_blank" rel="noopener noreferrer">CC BY-SA ${esc(photo.license)}</a>`
     : "";
-  const title = guide?.profile || photo.title;
-  return `<div class="guide-panel">${photo?.personal ? "" : thumbnail(item, guide)}<div><b>${esc(title)}</b>${guide?.tip ? `<p>${esc(guide.tip)}</p>` : ""}${credit}</div></div>`;
+  const credit = photo?.source
+    ? `<a href="${esc(photo.source)}" target="_blank" rel="noreferrer noopener">${example ? "Example photo" : "Photo"} · ${esc(photo.credit)} ↗</a>${license}`
+    : "";
+  const title =
+    profileFor(item, guide) ||
+    photo?.title ||
+    (photo?.cleaned ? "Cleaned thumbnail" : "");
+  const picture = photo
+    ? thumbnail(
+        { ...item, photoMode: photo.cleaned ? "clean" : "bottle" },
+        guide,
+      )
+    : "";
+  const panel =
+    title || picture
+      ? `<div class="guide-panel">${picture}<div><b>${esc(title)}</b>${guide?.tip ? `<p>${esc(guide.tip)}</p>` : ""}${credit}</div></div>`
+      : "";
+  if (!item.photo) return panel;
+  const choice = (mode, title, active) =>
+    `<button type="button" class="shelf-choice" data-photo-mode="${mode}" aria-pressed="${!!active}">${title}</button>`;
+  const choices =
+    bottle || item.cleanThumb
+      ? `<div class="shelf-choice-row" role="group" aria-label="Photo shown in My bar"><span>In My bar</span>
+      ${bottle ? choice("bottle", "Bottle photo", selected?.product) : ""}
+      ${item.cleanThumb ? choice("clean", "Cleaned", selected?.cleaned) : ""}
+      ${choice("scan", "My photo", selected?.personal)}
+    </div>`
+      : "";
+  const clean =
+    !bottle && !item.cleanThumb
+      ? `<button type="button" class="text-icon clean-scan" data-clean-photo>${icon("mix")}Clean background with AI</button>`
+      : "";
+  return panel + choices + clean;
 }
 
 // Only consider saved ingredients. No keystrokes, photos, other bottles or
@@ -64,7 +119,8 @@ export function createEnricher(service, getStock, notify, signal) {
   const queued = new Map(),
     results = new Map();
   let running = 0;
-  const keyFor = (item) => JSON.stringify([item.name, item.label]);
+  const keyFor = (item) =>
+    JSON.stringify([item.name, item.label, item.photoMode === "scan"]);
   function current(id, key) {
     const row = getStock().find((s) => s.id === id);
     return !signal.aborted &&
@@ -79,19 +135,28 @@ export function createEnricher(service, getStock, notify, signal) {
     try {
       const first = current(id, key);
       if (!first) return;
-      if (!results.has(key))
+      // A pre-existing description is independent of a missing bottle photo.
+      // Avoid paying for another AI answer just to complete its thumbnail.
+      const photoOnly = !!first.research;
+      const requestKey = JSON.stringify([key, photoOnly]);
+      if (!results.has(requestKey))
         results.set(
-          key,
+          requestKey,
           service.research("ingredient", searchTerm(first), {
             automatic: true,
             label: first.label,
-            withPhoto: !first.photo,
+            withPhoto: first.photoMode !== "scan",
+            photoOnly,
           }),
         );
-      const data = await results.get(key);
-      if (!data?.sources?.length) return;
+      const result = await results.get(requestKey);
       const item = current(id, key);
-      if (!item) return;
+      if (!item || !result || result.disabled) return;
+      if (item.research && !result.thumbnail) return;
+      const data = item.research
+        ? { ...item.research, thumbnail: result.thumbnail }
+        : result;
+      if (!data.sources?.length) return;
       const stored = await service.saveResearch(item, data);
       const now = current(id, key);
       if (now && now.revision === item.revision && stored) notify(now, data);

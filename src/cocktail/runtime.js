@@ -1,5 +1,10 @@
 import { guideFor, quickNames } from "./ingredient-catalog.js";
-import { createEnricher, thumbnail, onPhotoError } from "./ingredient-guide.js";
+import {
+  createEnricher,
+  thumbnail,
+  onPhotoError,
+  profileFor,
+} from "./ingredient-guide.js";
 import { matches, measure, slug, normalize } from "./recipes.js";
 import { classics } from "./classics.js";
 import { assess, rank, compose, groups, groupFor, provides } from "./bar.js";
@@ -226,6 +231,8 @@ export function mount(root, service, collection) {
           x.revision,
           x.photo,
           x.research?.summary,
+          x.research?.profile,
+          x.photoMode,
           x.research?.thumbnail?.url,
         ]),
       );
@@ -254,11 +261,15 @@ export function mount(root, service, collection) {
       op.kind === "ingredient" && stock.find((i) => i.id === op.id);
     if (
       previous?.research &&
-      !op.data.research &&
       previous.name === op.data.name &&
       previous.label === op.data.label
     ) {
-      op.data.research = previous.research;
+      if (!op.data.research) op.data.research = previous.research;
+      else if (!op.data.research.thumbnail && previous.research.thumbnail)
+        op.data.research = {
+          ...op.data.research,
+          thumbnail: previous.research.thumbnail,
+        };
     }
     const entry = await service.change(op);
     if (signal.aborted) throw Error("Cocktail closed");
@@ -526,7 +537,7 @@ export function mount(root, service, collection) {
       `<div class="shelf">${selected
         .map((item) => {
           const guide = guideFor(item);
-          const profile = guide?.profile;
+          const profile = profileFor(item, guide);
           return `<div class="stock-item ${item.inStock ? "" : "out"}">
         <button data-item="${item.id}" aria-label="Edit ${esc(item.label || item.name)}">
           ${thumbnail(item, guide)}

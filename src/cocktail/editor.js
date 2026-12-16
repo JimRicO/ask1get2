@@ -3,7 +3,7 @@ import { guidePanel } from "./ingredient-guide.js";
 import { groupFor, groups, options, units, recognize } from "./bar.js";
 import { normalize } from "./recipes.js";
 import { references } from "./lookup.js";
-import { preparePhoto } from "./photos.js";
+import { preparePhoto, cleanedThumbnail } from "./photos.js";
 
 import { esc, icon, photoURL } from "./format.js";
 
@@ -162,6 +162,8 @@ export function makeEditor(root, service) {
   </form>`;
     const form = find("form");
     let research = item.research;
+    let photoMode = item.photoMode,
+      cleanThumb = item.cleanThumb;
     let image,
       controller,
       working = false,
@@ -199,11 +201,59 @@ export function makeEditor(root, service) {
         label: find("#label").value.trim(),
         category: find("#category").value,
         photo: image === undefined ? item.photo : image,
+        photoMode,
+        cleanThumb,
         research,
       });
       const query = () => searchTerm(draft());
       showGuide = () => {
         find("#ingredient-guide").innerHTML = guidePanel(draft());
+      };
+      find("#ingredient-guide").onclick = async (e) => {
+        const button = e.target.closest("button");
+        if (!button || working || processing) return;
+        if (button.dataset.photoMode) {
+          photoMode = button.dataset.photoMode;
+          showGuide();
+          find('[data-photo-mode="' + photoMode + '"]')?.focus({
+            preventScroll: true,
+          });
+          return;
+        }
+        if (!button.hasAttribute("data-clean-photo")) return;
+        const source = draft().photo;
+        if (!source) return;
+        controller?.abort();
+        controller = new AbortController();
+        const { signal } = controller;
+        busy(true);
+        message("");
+        button.disabled = true;
+        status.textContent = "Cleaning a copy of your photo…";
+        try {
+          const copy = await cleanedThumbnail(source, service.clean, signal);
+          if (
+            signal.aborted ||
+            !form.isConnected ||
+            !editor.open ||
+            draft().photo !== source
+          )
+            return;
+          cleanThumb = copy;
+          photoMode = "clean";
+          showGuide();
+          status.textContent =
+            "Review the cleaned thumbnail, then save. Your original photo is kept.";
+        } catch {
+          if (!signal.aborted && form.isConnected)
+            status.textContent =
+              "Couldn’t clean this photo. Your original is unchanged.";
+        } finally {
+          if (!signal.aborted && form.isConnected) {
+            busy(false);
+            button.disabled = false;
+          }
+        }
       };
       editor.addEventListener(
         "ingredient-research",
@@ -213,13 +263,16 @@ export function makeEditor(root, service) {
             !form.isConnected ||
             !editor.open ||
             working ||
-            research ||
+            (research &&
+              (research.thumbnail || !e.detail.research.thumbnail)) ||
             id !== e.detail.id ||
             details.name !== item.name ||
             details.label !== item.label
           )
             return;
-          research = e.detail.research;
+          research = research
+            ? { ...research, thumbnail: e.detail.research.thumbnail }
+            : e.detail.research;
           output.innerHTML = references(research);
           showGuide();
         },
@@ -245,7 +298,7 @@ export function makeEditor(root, service) {
           const details = draft();
           const result = await service.research("ingredient", term, {
             label: details.label,
-            withPhoto: !details.photo && !guideFor(details)?.exact,
+            withPhoto: !guideFor(details)?.exact,
           });
           if (!form.isConnected || !editor.open || term !== query()) return;
           if (result?.disabled) {
@@ -253,7 +306,19 @@ export function makeEditor(root, service) {
               "Web research is turned off in Profile. Enable it there to search.";
             return;
           }
-          if (result) research = result;
+          if (result) {
+            if (
+              research &&
+              result.thumbnail &&
+              result.summary === result.thumbnail.title
+            )
+              research = { ...research, thumbnail: result.thumbnail };
+            else
+              research = {
+                ...result,
+                thumbnail: result.thumbnail ?? research?.thumbnail,
+              };
+          }
           showGuide();
           if (research) output.innerHTML = references(research);
           else
@@ -301,6 +366,8 @@ export function makeEditor(root, service) {
     const clearPhoto = () => {
       controller?.abort();
       image = null;
+      cleanThumb = undefined;
+      photoMode = undefined;
       showGuide();
       preview.hidden = true;
       busy(false);
@@ -325,6 +392,9 @@ export function makeEditor(root, service) {
         const prepared = await preparePhoto(file);
         if (signal.aborted || !form.isConnected || !editor.open) return;
         image = prepared.jpeg;
+        cleanThumb = undefined;
+        // A deliberate replacement from the library pins the selected photo.
+        photoMode = e.target.id === "upload" && item.photo ? "scan" : undefined;
         showGuide();
         preview.hidden = false;
         preview.querySelector("img").src = image;
@@ -464,7 +534,14 @@ export function makeEditor(root, service) {
               ? "Already in your bar. Use a different bottle name to add another."
               : "Already in your bar. Switch it back to in stock.",
           );
-        data = { name, label, category, inStock: !!values.inStock };
+        data = {
+          name,
+          label,
+          category,
+          inStock: !!values.inStock,
+          photoMode,
+          cleanThumb,
+        };
       }
       if (research) data.research = research;
       submit(() =>
