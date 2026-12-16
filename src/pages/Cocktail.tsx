@@ -65,11 +65,18 @@ export default function Cocktail() {
         {
           ...store,
           scan: (photo) => scan({ data: { photo } }),
-          research: (kind, query) => {
-            // Both actions are explicit web-search requests. Respect the profile's "Never" choice.
-            if (!shouldResearch(getSommelierPrefs(), true))
+          autoResearch: () => shouldResearch(getSommelierPrefs()),
+          research: (kind, query, options = {}) => {
+            if (!shouldResearch(getSommelierPrefs(), !options.automatic))
               return Promise.resolve({ disabled: true });
-            return research({ data: { kind, query } });
+            return research({
+              data: {
+                kind,
+                query,
+                label: options.label,
+                withPhoto: options.withPhoto,
+              },
+            });
           },
           go: (hash, replace, recipe) => {
             const path = "/cocktail" + (hash === "#" ? "" : hash);

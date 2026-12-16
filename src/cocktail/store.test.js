@@ -139,3 +139,38 @@ test("wine selection only reads owned, available, active wines and the original 
     query: { id: "eq.3", select: "card_png" },
   });
 });
+
+test("background research stays with its owner, keeps the user revision and loses to manual edits", async () => {
+  const { store, requests } = fixture();
+  const id = crypto.randomUUID();
+  const item = await store.change({
+    id,
+    kind: "ingredient",
+    revision: 0,
+    data: { name: "Gin", category: "Spirits", label: "My Gin", inStock: true },
+  });
+  const found = {
+    summary: "Juniper and citrus",
+    sources: ["https://example.org/"],
+  };
+  expect(await store.saveResearch(item, found)).toBe(true);
+  const write = requests.at(-1);
+  expect(write.query).toMatchObject({
+    id: "eq." + id,
+    user_id: "eq." + owner,
+    kind: "eq.ingredient",
+    revision: "eq.1",
+    "payload->research": "is.null",
+  });
+  const fresh = (await store.list())[0];
+  expect(fresh.revision).toBe(item.revision);
+  expect(fresh.research).toEqual(found);
+  await store.change({
+    id,
+    kind: "ingredient",
+    revision: 1,
+    data: { ...item, label: "Other Gin" },
+  });
+  expect(await store.saveResearch(item, found)).toBe(false);
+  expect((await store.list())[0].label).toBe("Other Gin");
+});

@@ -1,3 +1,5 @@
+import { guideFor, searchTerm } from "./ingredient-catalog.js";
+import { guidePanel } from "./ingredient-guide.js";
 import { groupFor, groups, options, units, recognize } from "./bar.js";
 import { normalize } from "./recipes.js";
 import { references } from "./lookup.js";
@@ -20,6 +22,7 @@ export function makeEditor(root, service) {
   const note = (s) => `<span class="optional">${s}</span>`;
   const addPhoto = (recipe, item) => `<section class="photo-upload">
   <div class="preview" ${item.photo ? "" : "hidden"}><img alt="Selected photo" ${item.photo ? `src="${photoURL(item)}"` : ""}><button type="button" class="circle" id="remove-photo" aria-label="Remove photo">${icon("close")}</button></div>
+  ${recipe ? "" : `<div id="ingredient-guide">${guidePanel(item)}</div>`}
   <div class="upload-options">
     <button type="button" class="secondary camera-btn" id="camera">${icon("camera")}${recipe ? "Take photo" : "Scan label"}</button>
     <button type="button" class="text-icon" id="browse">Choose photo</button>
@@ -181,18 +184,51 @@ export function makeEditor(root, service) {
     editor.oncancel = (e) => {
       if (working) e.preventDefault();
     };
-    editor.onclose = () => controller?.abort();
+    let showGuide = () => {};
+    const handlers = new AbortController();
+    editor.onclose = () => {
+      controller?.abort();
+      handlers.abort();
+    };
     if (recipe) setupRows();
     else {
       const researchButton = find("#research"),
         output = find("#research-info");
-      const query = () =>
-        [find("#label").value.trim(), find("#name").value.trim()]
-          .filter(Boolean)
-          .join(" ");
+      const draft = () => ({
+        name: find("#name").value.trim(),
+        label: find("#label").value.trim(),
+        category: find("#category").value,
+        photo: image === undefined ? item.photo : image,
+        research,
+      });
+      const query = () => searchTerm(draft());
+      showGuide = () => {
+        find("#ingredient-guide").innerHTML = guidePanel(draft());
+      };
+      editor.addEventListener(
+        "ingredient-research",
+        (e) => {
+          const details = draft();
+          if (
+            !form.isConnected ||
+            !editor.open ||
+            working ||
+            research ||
+            id !== e.detail.id ||
+            details.name !== item.name ||
+            details.label !== item.label
+          )
+            return;
+          research = e.detail.research;
+          output.innerHTML = references(research);
+          showGuide();
+        },
+        { signal: handlers.signal },
+      );
       const clearResearch = () => {
         research = undefined;
         output.replaceChildren();
+        showGuide();
       };
       find("#label").addEventListener("input", clearResearch);
       find("#name").addEventListener("input", clearResearch);
@@ -206,14 +242,19 @@ export function makeEditor(root, service) {
         researchButton.disabled = true;
         output.textContent = "Looking up " + term + "…";
         try {
-          const result = await service.research("ingredient", term);
+          const details = draft();
+          const result = await service.research("ingredient", term, {
+            label: details.label,
+            withPhoto: !details.photo && !guideFor(details)?.exact,
+          });
           if (!form.isConnected || !editor.open || term !== query()) return;
           if (result?.disabled) {
             output.textContent =
               "Web research is turned off in Profile. Enable it there to search.";
             return;
           }
-          research = result || undefined;
+          if (result) research = result;
+          showGuide();
           if (research) output.innerHTML = references(research);
           else
             output.textContent =
@@ -244,6 +285,7 @@ export function makeEditor(root, service) {
           find("#label").value = entered;
           e.target.value = match.name;
           if (!categoryPicked) find("#category").value = match.category;
+          showGuide();
         }
       };
     }
@@ -259,6 +301,7 @@ export function makeEditor(root, service) {
     const clearPhoto = () => {
       controller?.abort();
       image = null;
+      showGuide();
       preview.hidden = true;
       busy(false);
       preview.querySelector("img").removeAttribute("src");
@@ -282,6 +325,7 @@ export function makeEditor(root, service) {
         const prepared = await preparePhoto(file);
         if (signal.aborted || !form.isConnected || !editor.open) return;
         image = prepared.jpeg;
+        showGuide();
         preview.hidden = false;
         preview.querySelector("img").src = image;
         if (recipe) {
@@ -317,6 +361,7 @@ export function makeEditor(root, service) {
                 ? groupFor(match.name)
                 : match.category;
             categoryPicked = false;
+            showGuide();
           }
           status.textContent =
             "Possible match · " +

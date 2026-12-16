@@ -1,3 +1,4 @@
+import { findBottle } from "@/cocktail/bottle-search";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -21,6 +22,8 @@ const scanInput = z.object({
 const researchInput = z.object({
   kind: z.enum(["ingredient", "recipe"]),
   query: z.string().trim().min(1).max(205),
+  label: z.string().trim().max(100).optional(),
+  withPhoto: z.boolean().optional(),
 });
 
 export const scanCocktailLabel = createServerFn({ method: "POST" })
@@ -59,6 +62,11 @@ export const researchCocktail = createServerFn({ method: "POST" })
       data.kind === "recipe"
         ? `Look up an established cocktail, preferably in the International Bartenders Association or a reputable cocktail publication. Summarize one documented recipe for one serving in your own words. Use plain English mixing names (e.g. Gin, Lime juice, Simple syrup). Use only these units: ${measures.join(", ")}. Amount is a positive decimal number except for "To ..." and "For foam", which require null. Use an empty string for missing garnish or glass. Return {"name":"...","base":"Gin","flavors":["Fresh"],"ingredients":[["Gin",45,"ml"],["Lime juice",15,"ml"]],"garnish":"","glass":"","method":"...","description":"...","research":{"sources":["https://..."]}}.`
         : 'Look up this exact ingredient or bottle, prioritizing the producer. Give two concise sentences in English on style, flavor and cocktail uses. Return {"summary":"...","sources":["https://..."]}.';
+    // Photo matches come from actual catalog records, independently of the generated text.
+    const picture =
+      data.kind === "ingredient" && data.withPhoto
+        ? findBottle(data.query, data.label)
+        : Promise.resolve(null);
     const result = await callGateway(
       {
         model: MODELS.GROUNDED,
@@ -72,12 +80,24 @@ export const researchCocktail = createServerFn({ method: "POST" })
         ],
       },
       { signal: AbortSignal.timeout(55000) },
-    );
-    const json = parseResult(result.choices?.[0]?.message?.content);
+    ).catch(async (err) => {
+      if (!(await picture)) throw err;
+      return null;
+    });
+    const json = parseResult(result?.choices?.[0]?.message?.content);
     if (data.kind === "recipe") {
       const recipe = searchedRecipe.safeParse(json);
       return recipe.success ? recipe.data : null;
     }
     const info = evidence.safeParse(json);
-    return info.success && info.data.summary ? info.data : null;
+    const thumbnail = await picture;
+    if (info.success && info.data.summary)
+      return thumbnail ? { ...info.data, thumbnail } : info.data;
+    if (thumbnail)
+      return {
+        summary: thumbnail.title,
+        sources: [thumbnail.source],
+        thumbnail,
+      };
+    return null;
   });

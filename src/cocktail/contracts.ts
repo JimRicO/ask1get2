@@ -1,3 +1,4 @@
+import { productPhoto } from "./bottle-search";
 import { z } from "zod";
 
 export const ingredientGroups = [
@@ -58,16 +59,20 @@ const source = z
       !url.password
     );
   });
-export const evidence = z
-  .object({
-    summary: z.string().trim().max(800).default(""),
-    sources: z
-      .array(z.string())
-      .transform((links) =>
-        [...new Set(links)]
-          .filter((link) => source.safeParse(link).success)
-          .slice(0, 4),
-      ),
+const info = z.object({
+  summary: z.string().trim().max(800).default(""),
+  sources: z
+    .array(z.string())
+    .transform((links) =>
+      [...new Set(links)]
+        .filter((link) => source.safeParse(link).success)
+        .slice(0, 4),
+    ),
+});
+export const evidence = info.refine((v) => v.sources.length > 0);
+export const ingredientResearch = info
+  .extend({
+    thumbnail: productPhoto.optional().catch(undefined),
   })
   .refine((v) => v.sources.length > 0);
 const ingredient = z
@@ -88,7 +93,7 @@ export const recipeData = z.object({
 });
 export const ingredientData = scanResult.extend({
   inStock: z.boolean(),
-  research: evidence.optional(),
+  research: ingredientResearch.optional(),
 });
 export const searchedRecipe = recipeData.extend({ research: evidence });
 export function parseResult(text?: string) {

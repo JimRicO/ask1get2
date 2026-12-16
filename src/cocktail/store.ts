@@ -1,6 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
-import { cellarIngredient, ingredientData, recipeData } from "./contracts";
+import {
+  cellarIngredient,
+  ingredientData,
+  recipeData,
+  ingredientResearch,
+} from "./contracts";
 
 type Row = Database["public"]["Tables"]["cocktail_entries"]["Row"];
 type Change = {
@@ -144,6 +149,26 @@ export function cocktailStore(
     if (old && data.photo_path !== old) await discard(old);
     return (await present([data]))[0];
   }
+  // Background metadata never touches the photo path, the inventory order or
+  // the user edit revision. A rename, deletion or simultaneous edit wins.
+  async function saveResearch(
+    item: { id: string; revision: number },
+    found: unknown,
+  ) {
+    const research = ingredientResearch.parse(found);
+    const payload = { ...ingredientData.parse(item), research };
+    const { data, error } = await client
+      .from("cocktail_entries")
+      .update({ payload })
+      .eq("user_id", userId)
+      .eq("kind", "ingredient")
+      .eq("id", item.id)
+      .eq("revision", item.revision)
+      .is("payload->research", null)
+      .select("id")
+      .maybeSingle();
+    return !error && !!data;
+  }
   async function wines() {
     const items = [];
     for (let offset = 0; ; offset += 500) {
@@ -187,5 +212,5 @@ export function cocktailStore(
       throw Error("Couldn’t open this card. Try again.");
     return "data:image/png;base64," + data.card_png;
   }
-  return { userId, list, change, wines, catalog, card };
+  return { userId, list, change, wines, catalog, card, saveResearch };
 }

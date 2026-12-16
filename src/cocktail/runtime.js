@@ -1,3 +1,5 @@
+import { guideFor, quickNames } from "./ingredient-catalog.js";
+import { createEnricher, thumbnail, onPhotoError } from "./ingredient-guide.js";
 import { matches, measure, slug, normalize } from "./recipes.js";
 import { classics } from "./classics.js";
 import { assess, rank, compose, groups, groupFor, provides } from "./bar.js";
@@ -69,6 +71,21 @@ export function mount(root, service, collection) {
     manuallySelected = false;
   let signature = "",
     changes = 0;
+  root.addEventListener("error", onPhotoError, { capture: true, signal });
+  const enrich = createEnricher(
+    service,
+    () => stock,
+    (item, research) => {
+      item.research = research;
+      editor.dispatchEvent(
+        new CustomEvent("ingredient-research", {
+          detail: { id: item.id, research },
+        }),
+      );
+      if (page === "bar") barView();
+    },
+    signal,
+  );
   const noteKey = (id) => "note." + id;
   const getRec = (id) =>
     [...all, ...variations].find((r) => String(r.id) === String(id));
@@ -203,7 +220,15 @@ export function mount(root, service, collection) {
       if (signal.aborted) return;
       if (changes !== before) return;
       showAlert("");
-      const next = JSON.stringify(data.map((x) => [x.id, x.revision, x.photo]));
+      const next = JSON.stringify(
+        data.map((x) => [
+          x.id,
+          x.revision,
+          x.photo,
+          x.research?.summary,
+          x.research?.thumbnail?.url,
+        ]),
+      );
       if (ready && signature === next) return;
       stock = data.filter((x) => x.kind === "ingredient");
       personal = data
@@ -225,6 +250,16 @@ export function mount(root, service, collection) {
     }
   }
   async function commit(op) {
+    const previous =
+      op.kind === "ingredient" && stock.find((i) => i.id === op.id);
+    if (
+      previous?.research &&
+      !op.data.research &&
+      previous.name === op.data.name &&
+      previous.label === op.data.label
+    ) {
+      op.data.research = previous.research;
+    }
     const entry = await service.change(op);
     if (signal.aborted) throw Error("Cocktail closed");
     changes++;
@@ -234,7 +269,10 @@ export function mount(root, service, collection) {
     personal = personal.filter((i) => i.id !== entry.id);
     if (entry.kind === "recipe")
       personal.unshift({ ...entry, color: baseColor(entry.base) });
-    if (entry.kind === "ingredient") stock.unshift(entry);
+    if (entry.kind === "ingredient") {
+      stock.unshift(entry);
+      enrich([entry]);
+    }
     if (op.kind === "delete") {
       favorites.delete(entry.id);
       write("favorites", [...favorites]);
@@ -442,32 +480,6 @@ export function mount(root, service, collection) {
     <p>${subtitle}</p></div><div class="header-buttons">${buttons}</div>`;
   }
   function quickList() {
-    const quickNames = [
-      "Gin",
-      "Tonic water",
-      "Lime",
-      "Campari",
-      "Sweet vermouth",
-      "Vodka",
-      "Tequila",
-      "Triple sec",
-      "White rum",
-      "Mint",
-      "Simple syrup",
-      "Lemon",
-      "Soda water",
-      "Bourbon",
-      "Angostura bitters",
-      "Orange",
-      "Espresso",
-      "Kahlúa",
-      "Ginger beer",
-      "Aperol",
-      "Prosecco",
-      "Cola",
-      "Orange juice",
-      "Cherry",
-    ];
     const names = quickNames
       .filter((n) => !active().some((i) => provides(i, n)))
       .slice(0, stock.length ? 10 : 16);
@@ -484,6 +496,7 @@ export function mount(root, service, collection) {
         (!stockGroup || i.category === stockGroup) &&
         normalize([i.name, i.category, i.label].join(" ")).includes(q),
     );
+    enrich(selected);
     const categories = Object.keys(groups).filter((g) =>
       stock.some((i) => i.category === g),
     );
@@ -512,18 +525,12 @@ export function mount(root, service, collection) {
       ) +
       `<div class="shelf">${selected
         .map((item) => {
-          const symbol =
-            item.category === "Garnishes"
-              ? "leaf"
-              : ["Mixers", "Juices", "Syrups", "Bitters & extras"].includes(
-                    item.category,
-                  )
-                ? "drop"
-                : "bottle";
+          const guide = guideFor(item);
+          const profile = guide?.profile;
           return `<div class="stock-item ${item.inStock ? "" : "out"}">
         <button data-item="${item.id}" aria-label="Edit ${esc(item.label || item.name)}">
-          <span class="thumb ${symbol}">${item.photo ? `<img src="${photoURL(item)}" loading="lazy" alt="">` : icon(symbol)}</span>
-          <span><b>${esc(item.label || item.name)}</b><small>${esc(item.label ? item.name : item.category)}</small></span>${icon("note")}
+          ${thumbnail(item, guide)}
+          <span><b>${esc(item.label || item.name)}</b><small>${esc(item.label ? item.name : item.category)}</small>${profile ? `<small class="stock-profile">${esc(profile)}</small>` : ""}</span>${icon("note")}
         </button>
         <button role="switch" aria-checked="${item.inStock}" data-stock="${item.id}" aria-label="${esc(item.label || item.name)} in stock"><span></span>${item.inStock ? "In stock" : "Out of stock"}</button>
       </div>`;

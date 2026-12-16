@@ -350,7 +350,7 @@ const clean = (s) =>
 const contains = (text, word) => (" " + text + " ").includes(" " + word + " ");
 const brandMatch = (text) =>
   brands.find((x) => x.terms.some((v) => contains(text, v)));
-const key = (s) => {
+export const ingredientKey = (s) => {
   const n = clean(s);
   if (known.has(n)) return n;
   if (aliases.has(n)) return aliases.get(n);
@@ -363,7 +363,7 @@ const key = (s) => {
   return n;
 };
 export const groupFor = (s) => {
-  const k = key(s);
+  const k = ingredientKey(s);
   for (const [category, names] of Object.entries(groups))
     if (names.some((name) => normalize(name) === k)) return category;
   for (const [pattern, category] of [
@@ -424,8 +424,8 @@ const gives = new Map(
 );
 export function provides(item, name) {
   if (!item.inStock) return false;
-  const want = key(name),
-    have = key(item.name);
+  const want = ingredientKey(name),
+    have = ingredientKey(item.name);
   if (want === have || (item.label && clean(item.label) === clean(name)))
     return true;
   if (gives.get(have)?.includes(want)) return true;
@@ -452,7 +452,7 @@ const ignore = new Set([
 export function assess(rec, stock) {
   const rows = rec.ingredients.map(([name]) => {
     const optional =
-      ignore.has(key(name)) ||
+      ignore.has(ingredientKey(name)) ||
       (rec.id === 3 && name === "Pasteurized egg yolk");
     const item = stock.find((item) => provides(item, name));
     return { name, item, optional };
@@ -497,7 +497,7 @@ export function compose(stock, existing) {
   const distinct = new Map();
   for (const item of stock)
     if (item.inStock) {
-      const k = key(item.name);
+      const k = ingredientKey(item.name);
       if (!distinct.has(k) || !distinct.get(k).label) distinct.set(k, item);
     }
   const active = [...distinct.values()];
@@ -507,7 +507,7 @@ export function compose(stock, existing) {
   const fizz = active.filter(
     (i) =>
       i.category === "Mixers" &&
-      !["espresso", "cream of coconut"].includes(key(i.name)),
+      !["espresso", "cream of coconut"].includes(ingredientKey(i.name)),
   );
   const citrus = get(["Lemon juice", "Lime juice"]);
   const syrups = active.filter((i) => i.category === "Syrups");
@@ -515,13 +515,15 @@ export function compose(stock, existing) {
   const juices = active.filter(
     (i) =>
       i.category === "Juices" &&
-      !["lemon juice", "lime juice", "tomato juice"].includes(key(i.name)),
+      !["lemon juice", "lime juice", "tomato juice"].includes(
+        ingredientKey(i.name),
+      ),
   );
   const vermouth = get(["Dry vermouth", "Sweet vermouth"]);
   const liqueurs = active.filter(
     (i) =>
       i.category === "Liqueurs" &&
-      !/cream|amarula|baileys|coffee|kahlua/.test(key(i.name)),
+      !/cream|amarula|baileys|coffee|kahlua/.test(ingredientKey(i.name)),
   );
   const garnish = active.find(
     (i) =>
@@ -535,7 +537,7 @@ export function compose(stock, existing) {
         "basil",
         "rosemary",
         "cucumber",
-      ].includes(key(i.name)),
+      ].includes(ingredientKey(i.name)),
   );
   const variations = [];
   function build(base, title, parts, method, flavor, glass) {
@@ -587,7 +589,7 @@ export function compose(stock, existing) {
           ? "Lime juice"
           : "Lemon juice";
         const syrup =
-          key(sweet.name) === "simple syrup"
+          ingredientKey(sweet.name) === "simple syrup"
             ? ""
             : sweet.name.replace(/ syrup$/i, "") + " ";
         build(
@@ -619,7 +621,8 @@ export function compose(stock, existing) {
     for (const juice of juices.slice(0, 2)) {
       const fruit = juice.name.replace(/ juice$/i, "");
       const title =
-        key(base.name) === "vodka" && key(juice.name) === "orange juice"
+        ingredientKey(base.name) === "vodka" &&
+        ingredientKey(juice.name) === "orange juice"
           ? "Screwdriver"
           : fruit + " & " + base.name;
       build(
