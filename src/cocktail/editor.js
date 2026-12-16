@@ -9,7 +9,7 @@ import {
 } from "./bar.js";
 import { normalize } from "./recipes.js";
 import { references } from "./lookup.js";
-import { preparePhoto, cleanedThumbnail } from "./photos.js";
+import { bindPhotoInput, preparePhoto, cleanedThumbnail } from "./photos.js";
 
 import { esc, icon, photoURL } from "./format.js";
 
@@ -384,10 +384,7 @@ export function makeEditor(root, service) {
       message("");
     };
     find("#remove-photo").onclick = clearPhoto;
-    async function receive(e) {
-      const file = e.target.files[0];
-      if (!file) return;
-      e.target.value = "";
+    async function receive(file, fromLibrary) {
       controller?.abort();
       controller = new AbortController();
       const { signal } = controller;
@@ -400,7 +397,7 @@ export function makeEditor(root, service) {
         image = prepared.jpeg;
         cleanThumb = undefined;
         // A deliberate replacement from the library pins the selected photo.
-        photoMode = e.target.id === "upload" && item.photo ? "scan" : undefined;
+        photoMode = fromLibrary && item.photo ? "scan" : undefined;
         showGuide();
         preview.hidden = false;
         preview.querySelector("img").src = image;
@@ -458,8 +455,7 @@ export function makeEditor(root, service) {
       ["#camera", "#capture"],
       ["#browse", "#upload"],
     ]) {
-      find(btn).onclick = () => find(file).click();
-      find(file).onchange = receive;
+      bindPhotoInput(find(btn), find(file), receive);
     }
 
     function confirmMode(confirm) {

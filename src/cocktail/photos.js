@@ -1,5 +1,18 @@
 import { normalizeImageOrientation } from "../lib/normalizeImageOrientation";
 
+// The shadow DOM can clear a change event's target as soon as dispatch ends.
+// Pass the selection itself to the async editor and allow same-file retries.
+export function bindPhotoInput(button, input, receive) {
+  button.onclick = () => input.click();
+  input.onchange = () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    const fromLibrary = input.id === "upload";
+    input.value = "";
+    return receive(file, fromLibrary);
+  };
+}
+
 export async function preparePhoto(file) {
   if (!file || file.size > 32 * 1024 * 1024)
     throw Error("Choose a photo smaller than 32 MB.");

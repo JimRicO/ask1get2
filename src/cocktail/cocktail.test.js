@@ -22,6 +22,38 @@ import {
   ingredientGroups,
 } from "./contracts";
 import { references } from "./lookup.js";
+import { bindPhotoInput } from "./photos.js";
+
+test("camera and gallery selections survive shadow DOM event cleanup and allow retries", async () => {
+  const file = new File(["bottle"], "label.jpg", { type: "image/jpeg" });
+  for (const id of ["capture", "upload"]) {
+    let opened = 0;
+    const button = {};
+    const input = { id, files: [], click: () => opened++ };
+    const received = [];
+    bindPhotoInput(button, input, async (photo, fromLibrary) => {
+      await Promise.resolve();
+      received.push([photo, fromLibrary]);
+    });
+    button.onclick();
+    expect(opened).toBe(1);
+    // Cancelling the picker must leave the current photo alone.
+    input.onchange({ target: input });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      input.files = [file];
+      input.value = file.name;
+      const event = { target: input, currentTarget: input };
+      const pending = input.onchange(event);
+      event.target = event.currentTarget = null;
+      input.files = [];
+      expect(input.value).toBe("");
+      await pending;
+      expect(received).toHaveLength(attempt + 1);
+      expect(received[attempt][0]).toBe(file);
+      expect(received[attempt][1]).toBe(id === "upload");
+    }
+  }
+});
 
 const inventory = (...names) =>
   names.map((name, id) => ({
