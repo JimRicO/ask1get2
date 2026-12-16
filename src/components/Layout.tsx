@@ -16,6 +16,7 @@ const Layout = ({ children }: LayoutProps) => {
     { preset: "pair" as const, path: "/pair" },
     { preset: "add" as const, path: "/add" },
     { preset: "wishlist" as const, path: "/wishlist" },
+    { preset: "cocktail" as const, path: "/cocktail" },
     { preset: "profile" as const, path: "/profile" },
   ];
 
@@ -62,7 +63,7 @@ const Layout = ({ children }: LayoutProps) => {
           on the canvas, not a strip welded to the bottom of the glass. */}
       <nav className="fixed bottom-0 left-0 right-0 z-40 px-2 pb-[env(safe-area-inset-bottom)]">
         <div className="mx-auto max-w-[1180px] rounded-t-md wood-rail">
-          <div className="flex h-[88px] items-start justify-around gap-1.5 px-2 pt-[10px]">
+          <div className="grid grid-cols-6 h-[88px] items-start px-0 sm:px-2 pt-[10px]">
             {navItems.map(({ preset, path }) => (
               <NavigationButton
                 key={path}

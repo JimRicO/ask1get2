@@ -1,0 +1,191 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database, Json } from "@/integrations/supabase/types";
+import { cellarIngredient, ingredientData, recipeData } from "./contracts";
+
+type Row = Database["public"]["Tables"]["cocktail_entries"]["Row"];
+type Change = {
+  kind: "ingredient" | "recipe" | "delete";
+  id: string;
+  revision: number;
+  data?: unknown;
+  image?: string | null;
+};
+const conflict = "This entry has changed. Reopen your bar and try again.";
+
+export function cocktailStore(
+  client: SupabaseClient<Database>,
+  userId: string,
+) {
+  const photos = client.storage.from("cocktail-photos");
+  const paths = new Map<string, string>();
+  const signed = new Map<string, { url: string; expires: number }>();
+  const own = (path: string | null): path is string =>
+    !!path && path.startsWith(userId + "/");
+  const parse = (kind: string, data: unknown) => {
+    const result = (
+      kind === "ingredient" ? ingredientData : recipeData
+    ).safeParse(data);
+    if (!result.success)
+      throw Error(
+        "Check the name, ingredients, measures and other fields before saving.",
+      );
+    return result.data;
+  };
+  async function present(rows: Row[]) {
+    const missing = rows
+      .map((row) => row.photo_path)
+      .filter(own)
+      .filter((path) => (signed.get(path)?.expires ?? 0) <= Date.now());
+    if (missing.length) {
+      const { data } = await photos.createSignedUrls(missing, 3600);
+      for (const item of data ?? [])
+        if (item.path && item.signedUrl)
+          signed.set(item.path, {
+            url: item.signedUrl,
+            expires: Date.now() + 3000000,
+          });
+    }
+    return rows.map((row) => {
+      const path = row.photo_path;
+      if (own(path)) paths.set(row.id, path);
+      else paths.delete(row.id);
+      return {
+        ...parse(row.kind, row.payload),
+        id: row.id,
+        kind: row.kind,
+        revision: row.revision,
+        photo: path ? signed.get(path)?.url : undefined,
+      };
+    });
+  }
+  async function list() {
+    const rows: Row[] = [];
+    for (let offset = 0; ; offset += 500) {
+      const { data, error } = await client
+        .from("cocktail_entries")
+        .select("*")
+        .eq("user_id", userId)
+        .order("updated_at", { ascending: false })
+        .order("id")
+        .range(offset, offset + 499);
+      if (error)
+        throw Error(
+          "Couldn’t load your bar. Check your connection and try again.",
+        );
+      rows.push(...data);
+      if (data.length < 500) break;
+    }
+    return present(rows);
+  }
+  async function discard(path: string) {
+    signed.delete(path);
+    await photos.remove([path]).catch(() => undefined);
+  }
+  async function change(op: Change) {
+    const old = paths.get(op.id);
+    if (op.kind === "delete") {
+      const { data, error } = await client
+        .from("cocktail_entries")
+        .delete()
+        .eq("user_id", userId)
+        .eq("id", op.id)
+        .eq("revision", op.revision)
+        .select("id")
+        .maybeSingle();
+      if (error) throw Error("Couldn’t delete this entry. Try again.");
+      if (!data) throw Error(conflict);
+      if (old) await discard(old);
+      paths.delete(op.id);
+      return { id: op.id };
+    }
+    const payload: Json = parse(op.kind, op.data);
+    let replacement: string | undefined;
+    if (op.image) {
+      const jpg = await (await fetch(op.image)).blob();
+      if (jpg.type !== "image/jpeg" || jpg.size > 2097152)
+        throw Error("Choose a smaller photo.");
+      replacement = userId + "/" + crypto.randomUUID() + ".jpg";
+      const { error } = await photos.upload(replacement, jpg, {
+        contentType: "image/jpeg",
+        upsert: false,
+      });
+      if (error)
+        throw Error(
+          "Couldn’t upload your photo. Try again or remove it to save without a photo.",
+        );
+    }
+    const fields = {
+      payload,
+      revision: op.revision + 1,
+      updated_at: new Date().toISOString(),
+      ...(op.image !== undefined ? { photo_path: replacement ?? null } : {}),
+    };
+    // Omit photo_path on stock toggles, so they can never remove a bottle's photo.
+    const request = op.revision
+      ? client
+          .from("cocktail_entries")
+          .update(fields)
+          .eq("user_id", userId)
+          .eq("id", op.id)
+          .eq("kind", op.kind)
+          .eq("revision", op.revision)
+      : client
+          .from("cocktail_entries")
+          .insert({ ...fields, user_id: userId, kind: op.kind, id: op.id });
+    const { data, error } = await request.select("*").maybeSingle();
+    if (error || !data) {
+      if (replacement && (!error || error.code)) await discard(replacement);
+      throw Error(
+        error
+          ? "Couldn’t save this entry. Check your connection and try again."
+          : conflict,
+      );
+    }
+    if (old && data.photo_path !== old) await discard(old);
+    return (await present([data]))[0];
+  }
+  async function wines() {
+    const items = [];
+    for (let offset = 0; ; offset += 500) {
+      const { data, error } = await client
+        .from("wines")
+        .select("wine_name,producer,vintage_year,appellation,region,wine_type")
+        .eq("user_id", userId)
+        .gt("current_stock", 0)
+        .is("archived_at", null)
+        .order("wine_name")
+        .order("id")
+        .range(offset, offset + 499);
+      if (error)
+        throw Error(
+          "Couldn’t load the cellar. Try again or add an ingredient manually.",
+        );
+      items.push(...data.map(cellarIngredient));
+      if (data.length < 500) return items;
+    }
+  }
+  // Original cards are never bundled with public assets or committed to the client.
+  async function catalog() {
+    const { data, error } = await client
+      .from("cocktail_catalog")
+      .select("id,recipe,drink_png")
+      .order("id");
+    if (error) throw Error("Couldn’t load the original collection.");
+    return data.map((row) => ({
+      ...(row.recipe as object),
+      id: row.id,
+      drink: "data:image/png;base64," + row.drink_png,
+    }));
+  }
+  async function card(id: number) {
+    const { data, error } = await client
+      .from("cocktail_catalog")
+      .select("card_png")
+      .eq("id", id)
+      .single();
+    if (error || !data?.card_png?.startsWith("iVBOR"))
+      throw Error("Couldn’t open this card. Try again.");
+    return "data:image/png;base64," + data.card_png;
+  }
+  return { userId, list, change, wines, catalog, card };
+}

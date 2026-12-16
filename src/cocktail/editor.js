@@ -1,0 +1,437 @@
+import { groupFor, groups, options, units, recognize } from "./bar.js";
+import { normalize } from "./recipes.js";
+import { references } from "./lookup.js";
+import { preparePhoto } from "./photos.js";
+
+import { esc, icon, photoURL } from "./format.js";
+
+export function makeEditor(root, service) {
+  const editor = root.querySelector("#editor");
+  const find = (s) => editor.querySelector(s);
+  const list = (values, selected) =>
+    values
+      .map(
+        (v) =>
+          `<option${v === selected ? " selected" : ""} value="${esc(v)}">${esc(v)}</option>`,
+      )
+      .join("");
+  const input = (id, title, value = "", placeholder = "", extra = "") =>
+    `<label class="field">${title}<input id="${id}" name="${id}" value="${esc(value)}" placeholder="${esc(placeholder)}" maxlength="100" ${extra}></label>`;
+  const note = (s) => `<span class="optional">${s}</span>`;
+  const addPhoto = (recipe, item) => `<section class="photo-upload">
+  <div class="preview" ${item.photo ? "" : "hidden"}><img alt="Selected photo" ${item.photo ? `src="${photoURL(item)}"` : ""}><button type="button" class="circle" id="remove-photo" aria-label="Remove photo">${icon("close")}</button></div>
+  <div class="upload-options">
+    <button type="button" class="secondary camera-btn" id="camera">${icon("camera")}${recipe ? "Take photo" : "Scan label"}</button>
+    <button type="button" class="text-icon" id="browse">Choose photo</button>
+    <input type="file" hidden accept="image/*" capture="environment" id="capture">
+    <input type="file" hidden accept="image/*" id="upload">
+  </div>
+  <p id="read-status" role="status">${recipe ? "Optional photo of your finished cocktail." : "Scan one label with Wine Cellar AI. Check the result before saving."}</p>
+</section>`;
+
+  function ingredientFields(item, scan) {
+    return `${addPhoto(false, item)}
+    <div class="fields">
+      ${input("name", "Ingredient", item.name, "Gin, lime, lavender syrup…", 'list="names" autocomplete="off" required')}
+      <label class="field">Category<select id="category" name="category">${list(Object.keys(groups), item.category || "Other")}</select></label>
+    </div>
+    <datalist id="names">${list(options)}</datalist>
+    ${input("label", "Brand or bottle name " + note("Optional"), item.label, "Hendrick’s, house blend…")}
+    <div class="research-block">
+      <button class="text-icon" type="button" id="research">${icon("search")}Research on the web</button>
+      <div id="research-info" role="status">${references(item.research)}</div>
+    </div>
+    <label class="check-row"><input type="checkbox" name="inStock" ${item.inStock === false ? "" : "checked"}> In stock</label>
+    <p class="helper">Only items in stock count toward suggestions.</p>`;
+  }
+
+  function ingredientRow([name = "", qty = 1, unit = "part"] = []) {
+    const optional = unit.startsWith("To ") || unit === "For foam";
+    return `<div class="ingredient-line">
+    <input list="names" autocomplete="off" class="ing" placeholder="Ingredient" value="${esc(name)}" maxlength="100" aria-label="Ingredient name" required>
+    <input class="amount" type="number" min="0.0001" max="10000" step="0.0001" inputmode="decimal" value="${qty ?? ""}" placeholder="Qty" aria-label="Amount" ${optional ? "disabled" : "required"}>
+    <select class="unit" aria-label="Unit">${list(units, unit)}</select>
+    <button type="button" class="plain-icon" aria-label="Remove ingredient">${icon("close")}</button>
+  </div>`;
+  }
+
+  function recipeFields(item, stock) {
+    const available = [
+      ...new Set(stock.filter((i) => i.inStock).map((i) => i.name)),
+    ];
+    return `${input("name", "Cocktail name", item.name, "Give your cocktail a name", "required")}
+    ${item.research ? `<div class="draft-source"><p class="helper">Check the measures and method before saving.</p>${references(item.research)}</div>` : ""}
+    ${addPhoto(true, item)}
+    <div class="fields">
+      ${input("baseName", "Base", item.base, "First ingredient", 'list="bases"')}
+      <datalist id="bases">${list([...groups.Spirits, "Wine", "Alcohol-free", "Other"])}</datalist>
+      ${input("flavorName", "Flavor", item.flavors?.[0], "Fresh, spicy…", 'list="flavors"')}
+      <datalist id="flavors">${list(["Fresh", "Citrusy", "Sweet", "Dry", "Creamy", "Spicy", "Fruity", "Bittersweet", "Herbal", "Bold", "Bubbly", "Savory", "Coffee"])}</datalist>
+    </div>
+    <div class="recipe-lines">
+      <h3>Ingredients</h3><p class="helper">For one serving. Use decimals for fractions, like 0.5 for ½.</p>
+      ${available.length ? `<div class="from-bar"><span>From my bar</span>${available.map((n) => `<button type="button" class="chip" data-select="${esc(n)}">${icon("plus")}${esc(n)}</button>`).join("")}</div>` : ""}
+      <datalist id="names">${list([...new Set([...available, ...options])])}</datalist>
+      <div id="lines">${(item.ingredients || [[]]).map(ingredientRow).join("")}</div>
+      <button type="button" class="text-icon" id="add-line">${icon("plus")}Add ingredient</button>
+    </div>
+    <div class="fields">
+      ${input("garnish", "Garnish " + note("Optional"), item.garnish, "Lemon twist", 'list="garnishes"')}
+      <datalist id="garnishes">${list([...groups.Garnishes, ...available])}</datalist>
+      ${input("glass", "Glass " + note("Optional"), item.glass, "Coupe", 'list="glasses"')}
+      <datalist id="glasses">${list(["Coupe", "Wine glass", "Rocks glass", "Martini glass", "Highball glass", "Flute", "Goblet", "Copper mug"])}</datalist>
+    </div>
+    <label class="field">Method<textarea name="method" maxlength="3000" placeholder="How do you make it?" required>${esc(item.method)}</textarea></label>
+    <label class="field">Description ${note("Optional")}<textarea name="description" maxlength="500" placeholder="What makes this drink special?">${esc(item.description)}</textarea></label>`;
+  }
+
+  function setupRows() {
+    const lines = find("#lines");
+    const refresh = () => {
+      find("#add-line").disabled = lines.children.length >= 30;
+      for (const b of lines.querySelectorAll("button"))
+        b.disabled = lines.children.length === 1;
+    };
+    function add(name) {
+      const empty =
+        name &&
+        Array.from(lines.querySelectorAll(".ing")).find((i) => !i.value.trim());
+      if (empty) {
+        empty.value = name;
+        empty.closest(".ingredient-line").querySelector(".amount").focus();
+        return;
+      }
+      if (lines.children.length >= 30) return;
+      lines.insertAdjacentHTML("beforeend", ingredientRow([name]));
+      refresh();
+      lines.lastElementChild.querySelector(name ? ".amount" : ".ing").focus();
+    }
+    find("#add-line").onclick = () => add("");
+    lines.onclick = (e) => {
+      if (e.target.closest("button") && lines.children.length > 1)
+        e.target.closest(".ingredient-line").remove();
+      refresh();
+    };
+    editor
+      .querySelectorAll("[data-select]")
+      .forEach((b) => (b.onclick = () => add(b.dataset.select)));
+    lines.onchange = (e) => {
+      if (!e.target.matches(".unit")) return;
+      const amount = e.target.previousElementSibling;
+      amount.disabled =
+        e.target.value.startsWith("To ") || e.target.value === "For foam";
+      amount.required = !amount.disabled;
+      if (!amount.disabled && !amount.value) amount.value = 1;
+    };
+    refresh();
+  }
+
+  return function edit({
+    kind,
+    item = {},
+    stock = [],
+    scan = false,
+    save,
+    remove,
+  }) {
+    const recipe = kind === "recipe";
+    const editing = item.kind === kind && item.id;
+    const title = recipe
+      ? editing
+        ? "Edit cocktail"
+        : "Create cocktail"
+      : editing
+        ? "Edit ingredient"
+        : scan
+          ? "Scan bottle"
+          : "Add ingredient";
+    editor.innerHTML = `<form id="entry-form" autocomplete="off">
+    <div class="form-title"><h2 id="formTitle">${title}</h2><button type="button" class="circle close" aria-label="Close editor">${icon("close")}</button></div>
+    <div class="form-content">${recipe ? recipeFields(item, stock) : ingredientFields(item, scan)}</div>
+    <footer>
+      <div id="form-error" role="alert" hidden></div>
+      <div id="normal-actions">
+        ${editing ? `<button type="button" class="text-icon danger" id="remove">${icon("trash")}Delete</button>` : `<button type="button" id="cancel-edit" class="text-icon">Cancel</button>`}
+        <button class="primary" id="save-entry">${editing ? "Save changes" : recipe ? "Save cocktail" : "Add to my bar"}</button>
+      </div>
+      <div id="confirm-actions" hidden><p>Delete this ${recipe ? "cocktail" : "ingredient"} and its photo?</p><button type="button" id="keep" class="text-icon">Keep</button><button class="secondary danger" id="confirm-delete" type="button">Delete</button></div>
+    </footer>
+  </form>`;
+    const form = find("form");
+    let research = item.research;
+    let image,
+      controller,
+      working = false,
+      processing = false,
+      categoryPicked = false;
+    const feedback = find("#form-error");
+    const message = (text) => {
+      feedback.hidden = !text;
+      feedback.textContent = text;
+    };
+    const id = editing ? item.id : crypto.randomUUID();
+    const close = () => {
+      if (!working) {
+        controller?.abort();
+        editor.close();
+      }
+    };
+    find(".close").onclick = close;
+    if (!editing) find("#cancel-edit").onclick = close;
+    editor.oncancel = (e) => {
+      if (working) e.preventDefault();
+    };
+    editor.onclose = () => controller?.abort();
+    if (recipe) setupRows();
+    else {
+      const researchButton = find("#research"),
+        output = find("#research-info");
+      const query = () =>
+        [find("#label").value.trim(), find("#name").value.trim()]
+          .filter(Boolean)
+          .join(" ");
+      const clearResearch = () => {
+        research = undefined;
+        output.replaceChildren();
+      };
+      find("#label").addEventListener("input", clearResearch);
+      find("#name").addEventListener("input", clearResearch);
+      researchButton.onclick = async () => {
+        const term = query();
+        if (!term) {
+          output.textContent = "Enter a bottle, brand or ingredient first.";
+          find("#name").focus();
+          return;
+        }
+        researchButton.disabled = true;
+        output.textContent = "Looking up " + term + "…";
+        try {
+          const result = await service.research("ingredient", term);
+          if (!form.isConnected || !editor.open || term !== query()) return;
+          if (result?.disabled) {
+            output.textContent =
+              "Web research is turned off in Profile. Enable it there to search.";
+            return;
+          }
+          research = result || undefined;
+          if (research) output.innerHTML = references(research);
+          else
+            output.textContent =
+              "No source found. Try a more specific bottle name.";
+        } catch {
+          output.textContent =
+            "Web search is unavailable. You can still save your ingredient.";
+        } finally {
+          researchButton.disabled = false;
+        }
+      };
+      find("#category").onchange = () => {
+        categoryPicked = true;
+      };
+      find("#name").oninput = (e) => {
+        if (!categoryPicked) find("#category").value = groupFor(e.target.value);
+      };
+      find("#name").onchange = (e) => {
+        const entered = e.target.value.trim(),
+          match = recognize(entered);
+        if (
+          match?.label &&
+          [match.label, match.label + " " + match.name]
+            .map(normalize)
+            .includes(normalize(entered)) &&
+          !find("#label").value
+        ) {
+          find("#label").value = entered;
+          e.target.value = match.name;
+          if (!categoryPicked) find("#category").value = match.category;
+        }
+      };
+    }
+
+    const preview = find(".preview"),
+      status = find("#read-status");
+    const busy = (state) => {
+      processing = state;
+      find("#save-entry").disabled = state || working;
+      if (!recipe) find("#research").disabled = state;
+      preview.classList.toggle("reading", state && !recipe);
+    };
+    const clearPhoto = () => {
+      controller?.abort();
+      image = null;
+      preview.hidden = true;
+      busy(false);
+      preview.querySelector("img").removeAttribute("src");
+      status.textContent = recipe
+        ? "Add a photo or save without one."
+        : "Scan another label or enter the details below.";
+      message("");
+    };
+    find("#remove-photo").onclick = clearPhoto;
+    async function receive(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      e.target.value = "";
+      controller?.abort();
+      controller = new AbortController();
+      const { signal } = controller;
+      busy(true);
+      message("");
+      status.textContent = "Preparing photo…";
+      try {
+        const prepared = await preparePhoto(file);
+        if (signal.aborted || !form.isConnected || !editor.open) return;
+        image = prepared.jpeg;
+        preview.hidden = false;
+        preview.querySelector("img").src = image;
+        if (recipe) {
+          status.textContent = "Photo ready.";
+          return;
+        }
+        const before = [find("#name").value, find("#label").value];
+        const start = "Reading label…";
+        status.textContent = start;
+        let match;
+        try {
+          match = await service.scan(prepared.jpeg);
+        } catch {
+          status.textContent =
+            "Scan unavailable. Enter the details manually or try again.";
+          return;
+        }
+        if (signal.aborted || !form.isConnected || !editor.open) return;
+        if (!match)
+          status.textContent =
+            "No clear match. Enter the ingredient below or try a closer photo.";
+        else {
+          if (
+            before[0] === find("#name").value &&
+            before[1] === find("#label").value
+          ) {
+            research = undefined;
+            find("#research-info").replaceChildren();
+            find("#name").value = match.name;
+            find("#label").value = match.label;
+            find("#category").value =
+              match.category === "Other"
+                ? groupFor(match.name)
+                : match.category;
+            categoryPicked = false;
+          }
+          status.textContent =
+            "Possible match · " +
+            [match.label, match.name].filter(Boolean).join(" · ") +
+            ". Check the details below.";
+        }
+      } catch (err) {
+        if (!signal.aborted && form.isConnected) {
+          status.textContent =
+            "Choose another file or continue without a photo.";
+          message(err.message);
+        }
+      } finally {
+        if (!signal.aborted && form.isConnected) busy(false);
+      }
+    }
+    for (const [btn, file] of [
+      ["#camera", "#capture"],
+      ["#browse", "#upload"],
+    ]) {
+      find(btn).onclick = () => find(file).click();
+      find(file).onchange = receive;
+    }
+
+    function confirmMode(confirm) {
+      find("#normal-actions").hidden = confirm;
+      find("#confirm-actions").hidden = !confirm;
+    }
+    async function submit(action) {
+      if (working || processing) return;
+      message("");
+      working = true;
+      const enabled = [
+        ...form.querySelectorAll("button,input,select,textarea"),
+      ].filter((el) => !el.disabled);
+      enabled.forEach((el) => (el.disabled = true));
+      const button = find("#save-entry"),
+        oldText = button.textContent;
+      button.textContent = "Saving…";
+      try {
+        await action();
+        editor.close();
+      } catch (err) {
+        message(err.message);
+      } finally {
+        working = false;
+        enabled.forEach((el) => (el.disabled = false));
+        button.textContent = oldText;
+      }
+    }
+    if (editing) {
+      find("#remove").onclick = () => confirmMode(true);
+      find("#keep").onclick = () => confirmMode(false);
+      find("#confirm-delete").onclick = () => submit(() => remove(item));
+    }
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      if (!find("#confirm-actions").hidden || working || processing) return;
+      const values = Object.fromEntries(new FormData(form));
+      for (const key in values) values[key] = values[key].trim();
+      if (!values.name) return message("Enter a name.");
+      let data;
+      if (recipe) {
+        const ingredients = [...form.querySelectorAll(".ingredient-line")].map(
+          (row) => {
+            const qty = row.querySelector(".amount");
+            return [
+              row.querySelector(".ing").value.trim(),
+              qty.disabled ? null : Number(qty.value),
+              row.querySelector(".unit").value,
+            ];
+          },
+        );
+        if (ingredients.some(([n]) => !n))
+          return message("Give each ingredient a name.");
+        if (!values.method)
+          return message("Describe how to make this cocktail.");
+        const { name, method, description, glass, garnish } = values;
+        data = {
+          name,
+          base: values.baseName || ingredients[0][0],
+          ingredients,
+          method,
+          description,
+          glass,
+          garnish,
+          flavors: [values.flavorName || "House recipe"],
+        };
+      } else {
+        const { name, label, category } = values;
+        const same = stock.find(
+          (i) =>
+            i.id !== id &&
+            normalize(i.name) === normalize(name) &&
+            normalize(i.label) === normalize(label),
+        );
+        if (same)
+          return message(
+            same.inStock
+              ? "Already in your bar. Use a different bottle name to add another."
+              : "Already in your bar. Switch it back to in stock.",
+          );
+        data = { name, label, category, inStock: !!values.inStock };
+      }
+      if (research) data.research = research;
+      submit(() =>
+        save({ id, kind, revision: editing ? item.revision : 0, data, image }),
+      );
+    };
+    if (!editor.open) editor.showModal();
+    editor.scrollTop = 0;
+    if (scan) {
+      find("#camera").focus();
+      if (window.matchMedia("(pointer: coarse)").matches)
+        find("#capture").click();
+    } else find("#name").focus();
+  };
+}

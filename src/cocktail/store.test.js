@@ -1,0 +1,141 @@
+import { test, expect } from "bun:test";
+import { createClient } from "@supabase/supabase-js";
+import { cocktailStore } from "./store";
+
+const owner = "43241546-d33b-4bd2-9c64-af6857ec2411";
+function fixture() {
+  const requests = [];
+  let row;
+  const respond = (value) =>
+    new Response(JSON.stringify(value), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  const client = createClient("https://test.supabase.co", "testing", {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+    global: {
+      fetch: async (url, options) => {
+        const { pathname, searchParams } = new URL(url);
+        const kind = options.method;
+        requests.push({
+          kind,
+          pathname,
+          query: Object.fromEntries(searchParams),
+        });
+        if (pathname.startsWith("/storage/")) {
+          const signed = "/storage/v1/object/sign/cocktail-photos";
+          if (pathname === signed)
+            return respond(
+              JSON.parse(options.body).paths.map((path) => ({
+                path,
+                signedURL:
+                  "/object/sign/cocktail-photos/" + path + "?token=test",
+              })),
+            );
+          return respond({ Key: pathname });
+        }
+        if (pathname.endsWith("/wines"))
+          return respond([{ wine_name: "Prosecco", wine_type: "sparkling" }]);
+        if (pathname.endsWith("/cocktail_catalog"))
+          return respond({ card_png: "iVBORw0KGgo=" });
+        if (kind === "GET") return respond(row ? [row] : []);
+        if (kind === "POST")
+          row = { photo_path: null, ...JSON.parse(options.body) };
+        else if (searchParams.get("revision") !== "eq." + row?.revision)
+          return respond([]);
+        else if (kind === "PATCH")
+          row = { ...row, ...JSON.parse(options.body) };
+        else if (kind === "DELETE") {
+          const result = row;
+          row = null;
+          return respond([result]);
+        }
+        return respond([row]);
+      },
+    },
+  });
+  return { store: cocktailStore(client, owner), requests };
+}
+test("bar writes are account scoped and stale updates fail", async () => {
+  const { store, requests } = fixture();
+  const id = crypto.randomUUID(),
+    kind = "ingredient";
+  const data = { name: "Gin", category: "Spirits", inStock: true };
+  const item = await store.change({ id, kind, revision: 0, data });
+  expect(item.revision).toBe(1);
+  const updated = await store.change({
+    id,
+    kind,
+    revision: 1,
+    data: { ...data, inStock: false },
+  });
+  expect(updated.inStock).toBe(false);
+  expect(updated.revision).toBe(2);
+  expect((await store.list())[0].inStock).toBe(false);
+  await expect(store.change({ id, kind, revision: 1, data })).rejects.toThrow(
+    "has changed",
+  );
+  await store.change({ kind: "delete", id, revision: 2 });
+  expect(await store.list()).toHaveLength(0);
+  expect(
+    requests
+      .filter((r) => r.kind !== "POST")
+      .every((r) => r.query.user_id === "eq." + owner),
+  ).toBe(true);
+});
+test("a photo belongs to the owner and survives stock changes until intentionally removed", async () => {
+  const { store, requests } = fixture();
+  const id = crypto.randomUUID(),
+    kind = "ingredient";
+  const data = { name: "Basil", category: "Garnishes", inStock: true };
+  const item = await store.change({
+    id,
+    kind,
+    revision: 0,
+    data,
+    image: "data:image/jpeg;base64,/9j/2Q==",
+  });
+  expect(item.photo).toContain("/cocktail-photos/" + owner + "/");
+  const updated = await store.change({
+    id,
+    kind,
+    revision: 1,
+    data: { ...item, inStock: false },
+  });
+  expect(updated.photo).toBe(item.photo);
+  const cleared = await store.change({
+    id,
+    kind,
+    revision: 2,
+    data,
+    image: null,
+  });
+  expect(cleared.photo).toBeUndefined();
+  expect(
+    requests.filter(
+      (r) => r.kind === "DELETE" && r.pathname.includes("cocktail-photos"),
+    ),
+  ).toHaveLength(1);
+});
+test("wine selection only reads owned, available, active wines and the original card loads by id", async () => {
+  const { store, requests } = fixture();
+  const wines = await store.wines();
+  expect(wines[0].name).toBe("Prosecco");
+  expect(requests[0]).toMatchObject({
+    kind: "GET",
+    query: {
+      current_stock: "gt.0",
+      archived_at: "is.null",
+      user_id: "eq." + owner,
+    },
+  });
+  expect(await store.card(3)).toBe("data:image/png;base64,iVBORw0KGgo=");
+  expect(requests[1]).toMatchObject({
+    kind: "GET",
+    query: { id: "eq.3", select: "card_png" },
+  });
+});

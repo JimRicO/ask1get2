@@ -1,0 +1,142 @@
+import { z } from "zod";
+
+export const ingredientGroups = [
+  "Spirits",
+  "Liqueurs",
+  "Wine & vermouth",
+  "Mixers",
+  "Juices",
+  "Syrups",
+  "Garnishes",
+  "Bitters & extras",
+  "Other",
+] as const;
+export const measures = [
+  "part",
+  "ml",
+  "cl",
+  "oz",
+  "dash",
+  "drop",
+  "tsp",
+  "tbsp",
+  "bar spoon",
+  "coffee spoon",
+  "leaf",
+  "slice",
+  "wedge",
+  "piece",
+  "small handful",
+  "To top",
+  "To fill",
+  "For foam",
+  "To taste",
+] as const;
+const short = z.string().trim().max(100);
+const name = short.min(1);
+export const scanResult = z.object({
+  name,
+  label: short.nullish().transform((v) => v ?? ""),
+  category: z.enum(ingredientGroups).catch("Other"),
+});
+const source = z
+  .string()
+  .max(2048)
+  .url()
+  .refine((raw) => {
+    let url: URL;
+    try {
+      url = new URL(raw);
+    } catch {
+      return false;
+    }
+    return (
+      !!url &&
+      url.protocol === "https:" &&
+      !!url.hostname &&
+      !url.username &&
+      !url.password
+    );
+  });
+export const evidence = z
+  .object({
+    summary: z.string().trim().max(800).default(""),
+    sources: z
+      .array(z.string())
+      .transform((links) =>
+        [...new Set(links)]
+          .filter((link) => source.safeParse(link).success)
+          .slice(0, 4),
+      ),
+  })
+  .refine((v) => v.sources.length > 0);
+const ingredient = z
+  .tuple([name, z.number().positive().max(10000).nullable(), z.enum(measures)])
+  .refine(
+    ([, n, u]) => (n === null) === (u.startsWith("To ") || u === "For foam"),
+  );
+export const recipeData = z.object({
+  name,
+  base: name,
+  flavors: z.array(name).min(1).max(8),
+  ingredients: z.array(ingredient).min(1).max(30),
+  method: z.string().trim().min(1).max(3000),
+  description: z.string().trim().max(500).default(""),
+  glass: short.default(""),
+  garnish: short.default(""),
+  research: evidence.optional(),
+});
+export const ingredientData = scanResult.extend({
+  inStock: z.boolean(),
+  research: evidence.optional(),
+});
+export const searchedRecipe = recipeData.extend({ research: evidence });
+export function parseResult(text?: string) {
+  if (!text) return null;
+  try {
+    return JSON.parse(
+      text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1),
+    ) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+type Wine = {
+  wine_name: string;
+  producer: string | null;
+  vintage_year: number | null;
+  wine_type: string | null;
+  appellation: string | null;
+  region: string | null;
+};
+export function cellarIngredient(wine: Wine) {
+  const types: Record<string, string> = {
+    red: "Red wine",
+    white: "White wine",
+    rose: "Rosé",
+    sparkling: "Sparkling wine",
+    dessert: "Dessert wine",
+    fortified: "Fortified wine",
+  };
+  const text = [wine.wine_name, wine.appellation, wine.region]
+    .filter(Boolean)
+    .join(" ");
+  const name = /\bprosecco\b/i.test(text)
+    ? "Prosecco"
+    : /\bchampagne\b/i.test(text) && wine.wine_type === "sparkling"
+      ? "Champagne"
+      : types[wine.wine_type || ""] || "Wine";
+  const label = [
+    wine.producer &&
+    !wine.wine_name.toLowerCase().includes(wine.producer.toLowerCase())
+      ? wine.producer
+      : "",
+    wine.wine_name,
+    wine.vintage_year,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, 100);
+  return { name, label, category: "Wine & vermouth" as const, inStock: true };
+}

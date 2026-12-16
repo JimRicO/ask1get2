@@ -1,0 +1,111 @@
+import { esc, icon } from "./format.js";
+
+export function references(research) {
+  if (!research?.sources?.length) return "";
+  const links = research.sources
+    .map((url) => {
+      try {
+        const parsed = new URL(url);
+        if (parsed.protocol !== "https:") return "";
+        return `<a href="${esc(parsed.href)}" target="_blank" rel="noopener noreferrer">${esc(parsed.hostname.replace(/^www\./, ""))} ↗</a>`;
+      } catch {
+        return "";
+      }
+    })
+    .join("");
+  return `<div class="source-box">${research.summary ? `<p>${esc(research.summary)}</p>` : ""}<small>Sources</small><div>${links}</div></div>`;
+}
+
+export function lookup(editor, service, launch, kind) {
+  const wine = kind === "wine";
+  editor.innerHTML = `<form id="entry-form">
+    <div class="form-title"><h2 id="formTitle">${wine ? "From my cellar" : "Find a recipe"}</h2>
+    <button type="button" class="circle close" aria-label="Close search">${icon("close")}</button></div>
+    <div class="form-content">
+      <label class="field">${wine ? "Search in-stock wines" : "Cocktail name"}
+      <input type="search" name="query" placeholder="${wine ? "Name, vintage or style" : "Try a Paper Plane"}" maxlength="100" autocomplete="off" ${wine ? "" : "required"}></label>
+      <p class="helper">${wine ? "Pick a wine to add a copy to your bar. Wine Cellar stock stays unchanged." : "Look up a recipe on the web, then review the ingredients and sources before saving."}</p>
+      <div class="lookup-result" role="status">${wine ? "Loading your wines…" : ""}</div>
+    </div>
+    ${
+      wine
+        ? ""
+        : `<footer><div id="normal-actions"><button type="button" class="text-icon cancel">Cancel</button>
+      <button type="submit" class="primary">${icon("search")}Search web</button></div></footer>`
+    }
+  </form>`;
+  const form = editor.querySelector("form"),
+    query = form.elements.query,
+    result = form.querySelector(".lookup-result");
+  const live = () => form.isConnected && editor.open;
+  const close = () => editor.close();
+  form.querySelector(".close").onclick = close;
+  editor.oncancel = null;
+  editor.onclose = null;
+  if (!editor.open) editor.showModal();
+  editor.scrollTop = 0;
+  if (wine) {
+    form.onsubmit = (e) => e.preventDefault();
+    service
+      .wines()
+      .then((items) => {
+        if (!live()) return;
+        function display() {
+          const q = query.value.trim().toLocaleLowerCase();
+          const matches = items.filter((item) =>
+            (item.label + " " + item.name).toLocaleLowerCase().includes(q),
+          );
+          result.innerHTML = matches.length
+            ? matches
+                .map(
+                  (item, i) =>
+                    `<button type="button" data-index="${i}"><span>${esc(item.label)}<small>${esc(item.name)}</small></span>${icon("plus")}</button>`,
+                )
+                .join("")
+            : items.length
+              ? "No matching wines."
+              : "You have no wines in stock.";
+          result.onclick = (e) => {
+            const row = e.target.closest("button[data-index]");
+            if (row) launch("ingredient", matches[Number(row.dataset.index)]);
+          };
+        }
+        query.oninput = display;
+        display();
+      })
+      .catch((err) => {
+        if (live()) result.textContent = err.message;
+      });
+    return;
+  }
+  query.focus();
+  form.querySelector(".cancel").onclick = close;
+  const search = form.querySelector("button[type=submit]");
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!query.value.trim() || search.disabled) return;
+    search.disabled = query.disabled = true;
+    result.textContent = "Searching for a recipe and checking sources…";
+    try {
+      const draft = await service.research("recipe", query.value.trim());
+      if (!live()) return;
+      if (draft?.disabled) {
+        result.textContent =
+          "Web research is turned off in Profile. Enable it there to search.";
+        return;
+      }
+      if (!draft) {
+        result.textContent =
+          "No recipe with a source found. Try another name or create it by hand.";
+        return;
+      }
+      launch("recipe", draft);
+    } catch {
+      if (live())
+        result.textContent =
+          "Web search is unavailable. Try again or create a recipe by hand.";
+    } finally {
+      search.disabled = query.disabled = false;
+    }
+  };
+}

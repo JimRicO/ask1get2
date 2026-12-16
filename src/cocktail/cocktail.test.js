@@ -1,0 +1,159 @@
+import { test, expect } from "bun:test";
+import {
+  assess,
+  rank,
+  groupFor,
+  recognize,
+  compose,
+  groups,
+  units,
+} from "./bar.js";
+import { classics } from "./classics.js";
+import { measure, slug } from "./recipes.js";
+import {
+  cellarIngredient,
+  ingredientData,
+  recipeData,
+  evidence,
+  scanResult,
+  parseResult,
+  searchedRecipe,
+  measures,
+  ingredientGroups,
+} from "./contracts";
+import { references } from "./lookup.js";
+
+const inventory = (...names) =>
+  names.map((name, id) => ({
+    name,
+    id,
+    category: groupFor(name),
+    inStock: true,
+    label: "",
+  }));
+test("24 distinct classic recipes scale and can be edited without losing their measures", () => {
+  expect(new Set(classics.map(slug)).size).toBe(24);
+  for (const rec of classics) {
+    const ingredients = rec.ingredients.map(([n, q, u = "part"]) => [n, q, u]);
+    expect(recipeData.safeParse({ ...rec, ingredients }).success).toBe(true);
+    for (const item of ingredients)
+      expect(measure(item, 3)).not.toMatch(/NaN|undefined/);
+  }
+  expect(measure(["Gin", 1.25], 2)).toBe("2½ parts");
+  expect(measure(["Mint", 8, "leaf"], 2)).toBe("16 leaves");
+  expect(measures).toEqual(units);
+  expect(ingredientGroups).toEqual(Object.keys(groups));
+});
+test("a label stays distinct from the mixing ingredient, and an unavailable bottle no longer matches", () => {
+  const items = inventory(
+    "Gin",
+    "Tonic water",
+    "Lime",
+    "Sweet vermouth",
+    "Campari",
+  );
+  Object.assign(items[0], recognize("Tanqueray London dry gin"));
+  expect(items[0].label).toBe("Tanqueray");
+  expect(
+    rank(classics, items)
+      .filter((m) => m.ready)
+      .map((m) => m.rec.name),
+  ).toEqual(["Gin & Tonic", "Negroni"]);
+  items[1].inStock = false;
+  expect(
+    rank(classics, items)
+      .filter((m) => m.ready)
+      .map((m) => m.rec.name),
+  ).toEqual(["Negroni"]);
+  expect(assess(classics[4], items).missing).toEqual(["Tonic water"]);
+  expect(assess(classics[0], items).garnishMissing).toEqual(["Orange peel"]);
+});
+test("copying an in-stock wine produces a useful cocktail match without changing cellar data", () => {
+  const wine = Object.freeze({
+    wine_name: "Prosecco brut",
+    producer: "Example",
+    vintage_year: 2022,
+    wine_type: "sparkling",
+    appellation: null,
+    region: null,
+    current_stock: 2,
+  });
+  const item = cellarIngredient(wine);
+  expect(item.name).toBe("Prosecco");
+  expect(item.label).toBe("Example Prosecco brut 2022");
+  expect(
+    assess(
+      classics.find((c) => c.name === "Aperol Spritz"),
+      [item, ...inventory("Aperol", "Soda water")],
+    ).ready,
+  ).toBe(true);
+  expect(wine.current_stock).toBe(2);
+  expect(
+    cellarIngredient({ ...wine, wine_name: "Brut", appellation: "Champagne" })
+      .name,
+  ).toBe("Champagne");
+});
+test("custom ingredients support personal recipes and makeable suggestions", () => {
+  const items = inventory("Gin", "Rosemary syrup", "Lime", "Pink pepper");
+  const personal = {
+    id: "house",
+    ingredients: [
+      ["Gin", 2],
+      ["Pink pepper", 1, "dash"],
+    ],
+  };
+  expect(rank([personal], items)[0].ready).toBe(true);
+  const mixes = compose(items, classics);
+  expect(mixes.some((r) => r.name === "Rosemary Gin Sour")).toBe(true);
+  expect(mixes.every((r) => assess(r, items).ready)).toBe(true);
+  items[1].inStock = false;
+  expect(compose(items, classics).length).toBe(0);
+});
+test("a scan must have an ingredient, saved details omit client-only fields", () => {
+  expect(scanResult.safeParse(parseResult("No match")).success).toBe(false);
+  expect(scanResult.safeParse({}).success).toBe(false);
+  const data = ingredientData.parse({
+    ...parseResult('{"name":"Gin","category":"Spirits","label":"Example"}'),
+    inStock: true,
+    photo: "private-url",
+    id: "other",
+    user_id: "bad",
+  });
+  expect(data).toEqual({
+    name: "Gin",
+    category: "Spirits",
+    label: "Example",
+    inStock: true,
+  });
+});
+test("web results require sources and valid recipe amounts", () => {
+  const research = evidence.parse({
+    summary: "Example",
+    sources: [
+      "javascript:alert(0)",
+      "https://example.org/test",
+      "http://example.org",
+    ],
+  });
+  expect(research.sources).toEqual(["https://example.org/test"]);
+  expect(
+    references({ sources: ["javascript:alert(0)"], summary: "<script>" }),
+  ).not.toContain("javascript:");
+  expect(evidence.safeParse({ sources: [] }).success).toBe(false);
+  const recipe = {
+    name: "Test",
+    base: "Gin",
+    flavors: ["Fresh"],
+    ingredients: [["Gin", 45, "ml"]],
+    method: "Stir.",
+    research,
+  };
+  expect(searchedRecipe.safeParse(recipe).success).toBe(true);
+  expect(
+    searchedRecipe.safeParse({ ...recipe, ingredients: [["Gin", null, "ml"]] })
+      .success,
+  ).toBe(false);
+  expect(
+    searchedRecipe.safeParse({ ...recipe, research: undefined }).success,
+  ).toBe(false);
+});

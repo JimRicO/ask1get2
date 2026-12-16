@@ -5,7 +5,7 @@ import scanIcon from "@/assets/nav-scan-v4.png.asset.json";
 import favIcon from "@/assets/nav-wishlist-v2.png.asset.json";
 import profileIcon from "@/assets/nav-profile-v2.png.asset.json";
 
-type ButtonPreset = "cellar" | "pair" | "add" | "wishlist" | "profile";
+type ButtonPreset = "cellar" | "pair" | "add" | "wishlist" | "cocktail" | "profile";
 
 interface NavigationButtonProps {
   preset: ButtonPreset;
@@ -18,6 +18,7 @@ const BUTTON_PRESETS: Record<ButtonPreset, { img: string; label: string; maxW: s
   pair: { img: pairIcon.url, label: "Pair", maxW: "max-w-[57px]" },
   add: { img: scanIcon.url, label: "New Wine", maxW: "max-w-[55px]" },
   wishlist: { img: favIcon.url, label: "Wishlist", maxW: "max-w-[57px]" },
+  cocktail: { img: "/cocktail-assets/nav.svg", label: "Cocktail", maxW: "max-w-[48px]" },
   profile: { img: profileIcon.url, label: "Profile", maxW: "max-w-[46px]" },
 };
 
@@ -32,19 +33,19 @@ const NavigationButton = ({ preset, isActive = false, onClick }: NavigationButto
       whileHover={{ y: -2 }}
       whileTap={{ scale: 0.9 }}
       transition={{ type: "spring", stiffness: 400, damping: 22 }}
-      className="relative flex min-w-[56px] flex-col items-center bg-transparent"
+      className="relative flex min-w-0 w-full flex-col items-center bg-transparent"
     >
-      <div className="flex h-[51px] w-[57px] items-center justify-center">
+      <div className="flex h-[51px] w-full max-w-[57px] items-center justify-center">
         <motion.img
           src={config.img}
           alt=""
           animate={{ scale: isActive ? 1.06 : 1, opacity: isActive ? 1 : 0.8 }}
           transition={{ type: "spring", stiffness: 300, damping: 20 }}
-          className={`h-[51px] w-auto ${config.maxW} object-contain drop-shadow-[0_3px_3px_rgba(0,0,0,0.7)]`}
+          className={`h-[51px] w-full ${config.maxW} object-contain drop-shadow-[0_3px_3px_rgba(0,0,0,0.7)]`}
         />
       </div>
       <span
-        className={`mt-[7px] whitespace-nowrap font-['Fira_Sans'] text-[8.5px] font-medium uppercase leading-none tracking-[0.14em] text-[#E8986A] transition-opacity duration-300 ${
+        className={`mt-[7px] whitespace-nowrap font-['Fira_Sans'] text-[clamp(7.25px,2.18vw,8.5px)] font-medium uppercase leading-none tracking-[0.04em] min-[420px]:tracking-[0.12em] text-[#E8986A] transition-opacity duration-300 ${
           isActive ? "opacity-100" : "opacity-55"
         }`}
       >

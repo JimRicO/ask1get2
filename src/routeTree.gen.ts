@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AddRouteImport } from './routes/add'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as CellarRouteImport } from './routes/cellar'
+import { Route as CocktailRouteImport } from './routes/cocktail'
 import { Route as IntroRouteImport } from './routes/intro'
 import { Route as PairRouteImport } from './routes/pair'
 import { Route as ProfileRouteImport } from './routes/profile'
@@ -40,6 +41,11 @@ const AuthRoute = AuthRouteImport.update({
 const CellarRoute = CellarRouteImport.update({
   id: '/cellar',
   path: '/cellar',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CocktailRoute = CocktailRouteImport.update({
+  id: '/cocktail',
+  path: '/cocktail',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IntroRoute = IntroRouteImport.update({
@@ -88,6 +94,7 @@ export interface FileRoutesByFullPath {
   '/add': typeof AddRoute
   '/auth': typeof AuthRoute
   '/cellar': typeof CellarRoute
+  '/cocktail': typeof CocktailRoute
   '/intro': typeof IntroRoute
   '/pair': typeof PairRoute
   '/profile': typeof ProfileRoute
@@ -102,6 +109,7 @@ export interface FileRoutesByTo {
   '/add': typeof AddRoute
   '/auth': typeof AuthRoute
   '/cellar': typeof CellarRoute
+  '/cocktail': typeof CocktailRoute
   '/intro': typeof IntroRoute
   '/pair': typeof PairRoute
   '/profile': typeof ProfileRoute
@@ -117,6 +125,7 @@ export interface FileRoutesById {
   '/add': typeof AddRoute
   '/auth': typeof AuthRoute
   '/cellar': typeof CellarRoute
+  '/cocktail': typeof CocktailRoute
   '/intro': typeof IntroRoute
   '/pair': typeof PairRoute
   '/profile': typeof ProfileRoute
@@ -133,6 +142,7 @@ export interface FileRouteTypes {
     | '/add'
     | '/auth'
     | '/cellar'
+    | '/cocktail'
     | '/intro'
     | '/pair'
     | '/profile'
@@ -147,6 +157,7 @@ export interface FileRouteTypes {
     | '/add'
     | '/auth'
     | '/cellar'
+    | '/cocktail'
     | '/intro'
     | '/pair'
     | '/profile'
@@ -161,6 +172,7 @@ export interface FileRouteTypes {
     | '/add'
     | '/auth'
     | '/cellar'
+    | '/cocktail'
     | '/intro'
     | '/pair'
     | '/profile'
@@ -176,6 +188,7 @@ export interface RootRouteChildren {
   AddRoute: typeof AddRoute
   AuthRoute: typeof AuthRoute
   CellarRoute: typeof CellarRoute
+  CocktailRoute: typeof CocktailRoute
   IntroRoute: typeof IntroRoute
   PairRoute: typeof PairRoute
   ProfileRoute: typeof ProfileRoute
@@ -214,6 +227,13 @@ declare module '@tanstack/react-router' {
       path: '/cellar'
       fullPath: '/cellar'
       preLoaderRoute: typeof CellarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/cocktail': {
+      id: '/cocktail'
+      path: '/cocktail'
+      fullPath: '/cocktail'
+      preLoaderRoute: typeof CocktailRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/intro': {
@@ -280,6 +300,7 @@ const rootRouteChildren: RootRouteChildren = {
   AddRoute: AddRoute,
   AuthRoute: AuthRoute,
   CellarRoute: CellarRoute,
+  CocktailRoute: CocktailRoute,
   IntroRoute: IntroRoute,
   PairRoute: PairRoute,
   ProfileRoute: ProfileRoute,
