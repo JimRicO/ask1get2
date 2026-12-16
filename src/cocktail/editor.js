@@ -1,6 +1,12 @@
 import { guideFor, searchTerm } from "./ingredient-catalog.js";
 import { guidePanel } from "./ingredient-guide.js";
-import { groupFor, groups, options, units, recognize } from "./bar.js";
+import {
+  groupFor,
+  groups,
+  ingredientNames as options,
+  units,
+  recognize,
+} from "./bar.js";
 import { normalize } from "./recipes.js";
 import { references } from "./lookup.js";
 import { preparePhoto, cleanedThumbnail } from "./photos.js";

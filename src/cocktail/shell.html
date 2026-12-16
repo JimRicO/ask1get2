@@ -41,6 +41,7 @@
         <a id="favorites" href="#favorites" aria-label="Favorites"><svg class="icon"><use href="#i-heart"/></svg><span>Favorites</span><small hidden id="savedCount"></small></a>
       </nav>
       <div class="actions">
+        <button id="open-library" data-action="library" class="text-icon" title="Bar library" aria-label="Bar library"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6C9 4 6 3 2 4v15c4-1 7 0 10 2 3-2 6-3 10-2V4c-4-1-7 0-10 2v15"/></svg><span>Library</span></button>
         <form id="search" role="search">
           <label class="search-field" for="query">
             <svg class="icon"><use href="#i-search"/></svg>
@@ -59,6 +60,7 @@
   <main>
     <div id="alert" class="wrap" role="alert" hidden></div>
     <section id="pageIntro" class="wrap" hidden></section>
+    <section id="study" class="wrap" hidden aria-label="Bar library"></section>
     <section id="inventory" class="wrap" aria-label="Bar inventory" hidden></section>
     <section id="spotlight" aria-label="Featured cocktails" aria-roledescription="carousel">
       <div class="stage wrap">

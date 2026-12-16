@@ -1,6 +1,7 @@
 import { esc, icon } from "./format.js";
+import { matches, normalize } from "./recipes.js";
 
-export function references(research) {
+export function references(research, attribution) {
   if (!research?.sources?.length) return "";
   const links = research.sources
     .map((url) => {
@@ -13,10 +14,10 @@ export function references(research) {
       }
     })
     .join("");
-  return `<div class="source-box">${research.summary ? `<p>${esc(research.summary)}</p>` : ""}<small>Sources</small><div>${links}</div></div>`;
+  return `<div class="source-box">${research.summary ? `<p>${esc(research.summary)}</p>` : ""}<small>${esc(attribution || "Sources")}</small><div>${links}</div></div>`;
 }
 
-export function lookup(editor, service, launch, kind) {
+export function lookup(editor, service, launch, kind, catalog = []) {
   const wine = kind === "wine";
   editor.innerHTML = `<form id="entry-form">
     <div class="form-title"><h2 id="formTitle">${wine ? "From my cellar" : "Find a recipe"}</h2>
@@ -24,8 +25,9 @@ export function lookup(editor, service, launch, kind) {
     <div class="form-content">
       <label class="field">${wine ? "Search in-stock wines" : "Cocktail name"}
       <input type="search" name="query" placeholder="${wine ? "Name, vintage or style" : "Try a Paper Plane"}" maxlength="100" autocomplete="off" ${wine ? "" : "required"}></label>
-      <p class="helper">${wine ? "Pick a wine to add a copy to your bar. Wine Cellar stock stays unchanged." : "Look up a recipe on the web, then review the ingredients and sources before saving."}</p>
-      <div class="lookup-result" role="status">${wine ? "Loading your wines…" : ""}</div>
+      <p class="helper">${wine ? "Pick a wine to add a copy to your bar. Wine Cellar stock stays unchanged." : "Choose a recipe from the bar library to adapt privately, or search the web."}</p>
+      ${wine ? "" : '<div class="lookup-result library-result" aria-live="polite"></div>'}
+      <div class="lookup-result remote-result" role="status">${wine ? "Loading your wines…" : ""}</div>
     </div>
     ${
       wine
@@ -36,7 +38,7 @@ export function lookup(editor, service, launch, kind) {
   </form>`;
   const form = editor.querySelector("form"),
     query = form.elements.query,
-    result = form.querySelector(".lookup-result");
+    result = form.querySelector(".remote-result");
   const live = () => form.isConnected && editor.open;
   const close = () => editor.close();
   form.querySelector(".close").onclick = close;
@@ -78,6 +80,35 @@ export function lookup(editor, service, launch, kind) {
       });
     return;
   }
+  const local = form.querySelector(".library-result");
+  query.oninput = () => {
+    result.textContent = "";
+    const q = normalize(query.value);
+    const items = q
+      ? catalog
+          .filter((r) => matches(r, q))
+          .sort(
+            (a, b) =>
+              Number(normalize(b.name).startsWith(q)) -
+              Number(normalize(a.name).startsWith(q)),
+          )
+          .slice(0, 6)
+      : [];
+    local.innerHTML = items
+      .map(
+        (r, i) =>
+          `<button type="button" data-index="${i}"><span>${esc(r.name)}<small>${esc(r.edition)} · ${esc(r.attribution)}</small></span>${icon("plus")}</button>`,
+      )
+      .join("");
+    local.onclick = (e) => {
+      const selected = e.target.closest("[data-index]");
+      if (selected)
+        launch("recipe", {
+          ...items[Number(selected.dataset.index)],
+          photo: false,
+        });
+    };
+  };
   query.focus();
   form.querySelector(".cancel").onclick = close;
   const search = form.querySelector("button[type=submit]");

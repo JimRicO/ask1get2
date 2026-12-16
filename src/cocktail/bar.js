@@ -168,11 +168,37 @@ for (const [canonical, ...variants] of [
     "ron blanco",
     "rhum blanc",
   ],
-  ["Whiskey", "whisky", "irish whiskey", "irish whisky"],
+  ["Whiskey", "whisky"],
+  ["Irish whiskey", "Irish whisky", "Jameson Irish whiskey"],
+  ["Peychaud’s bitters", "Peychauds", "Peychauds bitters", "Peychaud’s"],
+  ["Yellow Chartreuse", "chartreuse jaune", "chartreuse yellow"],
+  ["Green Chartreuse", "chartreuse verte", "chartreuse green"],
+  ["Fernet", "fernet branca"],
+  [
+    "Maraschino liqueur",
+    "Luxardo maraschino",
+    "Maraschino",
+    "Luxardo maraschino liqueur",
+  ],
+  ["Bénédictine", "Benedictine DOM", "DOM benedictine"],
+  ["White cane sugar", "cane sugar", "white sugar", "sugar"],
+  ["Amaro Nonino", "Amaro Nonino Quintessentia", "Nonino Amaro"],
+  ["Sloe gin", "sloe gin liqueur"],
+  [
+    "Canadian whisky",
+    "Canadian whiskey",
+    "Canadian Club",
+    "Canadian Club Classic Aged 12 Years",
+  ],
+  ["Aged rum", "rhum vieux", "aged rhum", "ron anejo"],
+  ["Crème de cassis", "cassis", "blackcurrant liqueur"],
+  ["Black raspberry liqueur", "Chambord", "Chambord Black Raspberry Liqueur"],
+  ["Crème de violette", "violet liqueur"],
+  ["Sugar cube", "sugar cubes"],
   ["Rye whiskey", "rye", "rye whisky"],
   ["Bourbon", "bourbon whiskey", "bourbon whisky"],
   ["Scotch", "scotch whisky", "scotch whiskey"],
-  ["Gin", "london dry gin", "dry gin", "london dry"],
+  ["London dry gin", "london dry"],
   [
     "Tequila",
     "tequila blanco",
@@ -309,7 +335,7 @@ const brands = [
   ["Jim Beam", "Bourbon"],
   ["Wild Turkey", "Bourbon"],
   ["Jack Daniel’s", "Whiskey", "jack daniels", "jack daniel s"],
-  ["Jameson", "Whiskey"],
+  ["Jameson", "Irish whiskey"],
   ["Johnnie Walker", "Scotch"],
   ["Glenfiddich", "Scotch"],
   ["Macallan", "Scotch"],
@@ -341,7 +367,41 @@ const brands = [
   name,
   terms: [label, ...variants].map(normalize),
 }));
-const known = new Map(options.map((name) => [normalize(name), name]));
+const specialties = {
+  Spirits: [
+    "Aged rum",
+    "Canadian whisky",
+    "Dry gin",
+    "London dry gin",
+    "Irish whiskey",
+    "Absinthe",
+  ],
+  Liqueurs: [
+    "Sloe gin",
+    "Black raspberry liqueur",
+    "Crème de cassis",
+    "Green Chartreuse",
+    "Yellow Chartreuse",
+    "Amaro Nonino",
+    "Fernet",
+    "Bénédictine",
+    "Drambuie",
+    "Crème de violette",
+    "Curaçao",
+  ],
+  "Wine & vermouth": ["Lillet Blanc", "Dry white wine"],
+  "Bitters & extras": [
+    "Peychaud’s bitters",
+    "Sugar cube",
+    "White cane sugar",
+    "Superfine sugar",
+  ],
+};
+export const ingredientNames = [
+  ...options,
+  ...Object.values(specialties).flat(),
+];
+const known = new Map(ingredientNames.map((name) => [normalize(name), name]));
 const clean = (s) =>
   normalize(s).replace(
     /^(freshly squeezed |fresh |organic |freshly pressed )/,
@@ -364,7 +424,10 @@ export const ingredientKey = (s) => {
 };
 export const groupFor = (s) => {
   const k = ingredientKey(s);
-  for (const [category, names] of Object.entries(groups))
+  for (const [category, names] of [
+    ...Object.entries(groups),
+    ...Object.entries(specialties),
+  ])
     if (names.some((name) => normalize(name) === k)) return category;
   for (const [pattern, category] of [
     [/\b(gin|tequila|whisky|vodka|rum|whiskey|mezcal|bourbon)$/, "Spirits"],
@@ -388,6 +451,8 @@ export function recognize(text) {
   let name = brand?.name || specific;
   if (
     (name === "Rum" && / rum$/.test(specific || "")) ||
+    (name === "Gin" &&
+      ["London dry gin", "Dry gin", "Sloe gin"].includes(specific)) ||
     (brand?.label === "Fever-Tree" &&
       specific &&
       groupFor(specific) === "Mixers")
@@ -408,11 +473,18 @@ const gives = new Map(
     bourbon: ["whiskey", "bourbon or rye"],
     "rye whiskey": ["whiskey", "bourbon or rye"],
     scotch: ["whiskey"],
+    "irish whiskey": ["whiskey"],
+    "london dry gin": ["dry gin", "gin"],
+    "green chartreuse": ["chartreuse"],
+    "yellow chartreuse": ["chartreuse"],
     cointreau: ["triple sec"],
     kahlua: ["coffee liqueur"],
     "noilly prat vermouth": ["dry vermouth"],
-    champagne: ["sparkling wine"],
-    prosecco: ["sparkling wine"],
+    champagne: ["sparkling wine", "champagne or prosecco"],
+    prosecco: ["sparkling wine", "champagne or prosecco"],
+    "dry white wine": ["white wine"],
+    "canadian whisky": ["whiskey"],
+    "aged rum": ["rum"],
     cognac: ["brandy"],
     lime: ["lime juice"],
     lemon: ["lemon juice"],
@@ -429,6 +501,15 @@ export function provides(item, name) {
   if (want === have || (item.label && clean(item.label) === clean(name)))
     return true;
   if (gives.get(have)?.includes(want)) return true;
+  if (item.label) {
+    const label = ingredientKey(item.label);
+    if (label === want || gives.get(label)?.includes(want)) return true;
+  }
+  if (
+    item.category === "Liqueurs" ||
+    /\b(sloe gin|liqueur|alcohol free|zero proof|non alcoholic)\b/.test(have)
+  )
+    return false;
   return (
     [
       "gin",
@@ -491,226 +572,473 @@ export function rank(recipes, stock) {
     );
 }
 
-// Assemble variations using measured builds. Never invent an ingredient or
-// treat a garnish as a substitute for a missing base.
+// A proposed swap keeps the parent's measured ingredient roles intact.
+// Only use the substitutions below, and never rewrite an original or a personal recipe.
+const swaps = [
+  [
+    225,
+    "Crème de cassis",
+    "Black raspberry liqueur",
+    "Black Raspberry Kir",
+    "Raspberry takes the place of blackcurrant. Start with the same small measure so the dry wine still leads.",
+    "Pour the liqueur first and add the chilled white wine.",
+  ],
+  [
+    226,
+    "Crème de cassis",
+    "Black raspberry liqueur",
+    "Black Raspberry Royal",
+    "Black raspberry changes the berry note. Keep the Champagne cold and pour slowly.",
+    "Add the liqueur to a flute and top gently with chilled Champagne.",
+  ],
+  [
+    226,
+    "Champagne",
+    "Prosecco",
+    "Prosecco Cassis",
+    "Prosecco can bring a softer fruit note. A dry bottle will balance the blackcurrant.",
+    "Place the liqueur in a flute and add cold Prosecco slowly.",
+  ],
+  [
+    107,
+    "White rum",
+    "Aged rum",
+    "Aged Rum Daiquiri",
+    "The aged rum adds barrel notes. Check the balance before adding any more syrup.",
+  ],
+  [
+    101,
+    "Gin",
+    "Mezcal",
+    "Mezcal Negroni",
+    "Smoke takes the place of juniper. Keep the bitter and sweet measures equal.",
+    "Stir with ice and strain over a large cube.",
+  ],
+  [
+    101,
+    "Campari",
+    "Aperol",
+    "Aperol Negroni",
+    "Aperol makes the finish lighter and sweeter. Taste before adding more vermouth.",
+    "Stir with ice and strain over a large cube.",
+  ],
+  [
+    101,
+    "Gin",
+    "White rum",
+    "White Rum Negroni",
+    "White rum brings a softer cane note to the same bitter and sweet pair.",
+    "Stir with ice and strain over a large cube.",
+  ],
+  [
+    201,
+    "Gin",
+    "Vodka",
+    "Vodka Martini",
+    "The vermouth is easier to pick out without gin’s botanicals. Keep the six-to-one ratio.",
+    "Stir both ingredients with ice. Strain into a cold Martini glass.",
+  ],
+  [
+    103,
+    "Tequila",
+    "Mezcal",
+    "Mezcal Margarita",
+    "Mezcal brings smoke to the tequila role. Keep the lime and triple sec equal to start.",
+  ],
+  [
+    103,
+    "Triple sec",
+    "Agave syrup",
+    "Agave Margarita",
+    "Agave sweetens the lime without the orange note. Start with half as much syrup as liqueur, then taste.",
+    null,
+    0.5,
+  ],
+  [
+    110,
+    "Simple syrup",
+    "Maple syrup",
+    "Maple Whiskey Sour",
+    "Maple syrup usually tastes richer than simple syrup. Start with two thirds of the original syrup measure.",
+    null,
+    2 / 3,
+  ],
+  [
+    110,
+    "Simple syrup",
+    "Honey syrup",
+    "Honey Whiskey Sour",
+    "Honey adds aroma and body. Keep the lemon fixed while you adjust for the strength of your syrup.",
+  ],
+  [
+    107,
+    "White rum",
+    "Dark rum",
+    "Dark Rum Daiquiri",
+    "Dark rum can bring richer caramel notes. Keep the lime and taste before increasing the syrup.",
+  ],
+  [
+    104,
+    "Bourbon or rye",
+    "Cognac",
+    "Cognac Old Fashioned",
+    "Cognac brings fruit where whiskey brings grain. Keep both dashes of bitters.",
+    "Stir everything with ice and strain over a large cube.",
+  ],
+  [
+    109,
+    "Bourbon or rye",
+    "Scotch",
+    "Scotch Manhattan",
+    "Scotch can add smoke or malt. Use the same sweet vermouth to compare the base.",
+    "Stir with ice and strain into a cold coupe.",
+  ],
+  [
+    113,
+    "Gin",
+    "Vodka",
+    "Vodka Collins",
+    "A more neutral base brings the lemon forward. Keep the still portion separate from the bubbles.",
+    "Shake everything except the soda with ice. Strain over fresh ice and add soda last.",
+  ],
+  [
+    108,
+    "Aperol",
+    "Campari",
+    "Campari Spritz",
+    "Campari gives a stronger bitter finish. Keep the Prosecco cold and pour gently.",
+    "Build over ice with Prosecco, then Campari, then soda. Stir gently.",
+  ],
+  [
+    108,
+    "Prosecco",
+    "Sparkling wine",
+    "Sparkling Wine Spritz",
+    "A different wine changes the acidity and sweetness. Start with a dry sparkling wine if available.",
+    "Pour the cold sparkling wine over ice. Add Aperol and soda and stir gently.",
+  ],
+  [
+    115,
+    "Champagne",
+    "Prosecco",
+    "Prosecco 75",
+    "Prosecco can contribute more fruit. Taste the citrus base before topping.",
+    "Shake gin, lemon and syrup with ice, strain into a flute and finish with chilled Prosecco.",
+  ],
+  [
+    112,
+    "Vodka",
+    "Bourbon",
+    "Bourbon Mule",
+    "Bourbon adds vanilla and oak to the ginger and lime.",
+    "Stir the spirit and lime with ice, then add the cold ginger beer.",
+  ],
+  [
+    112,
+    "Vodka",
+    "Tequila",
+    "Tequila Mule",
+    "Tequila brings an agave note to the ginger and lime.",
+    "Stir the spirit and lime with ice, then add the cold ginger beer.",
+  ],
+  [
+    105,
+    "Gin",
+    "Vodka",
+    "Vodka Tonic",
+    "A neutral base leaves the tonic’s bitterness more prominent.",
+    "Pour the spirit over ice, top with cold tonic and stir gently.",
+  ],
+  [
+    217,
+    "Cachaça",
+    "Vodka",
+    "Caipiroska",
+    "The IBA suggests this vodka variation. Use whole lime wedges for the peel oils.",
+    "Gently press the lime wedges with sugar. Add cracked ice and vodka, then stir.",
+  ],
+  [
+    305,
+    "Whiskey",
+    "Gin",
+    "Continental Sour with Gin",
+    "Bullock also lists gin. Juniper meets the aroma of the wine. We keep the adapted 45 ml pour.",
+  ],
+  [
+    305,
+    "Whiskey",
+    "Brandy",
+    "Continental Sour with Brandy",
+    "Bullock also lists brandy. Its fruit echoes the wine. We keep the adapted 45 ml pour.",
+  ],
+];
+const signature = (items) =>
+  items
+    .map(([n]) => ingredientKey(n))
+    .sort()
+    .join("|");
 export function compose(stock, existing) {
-  const distinct = new Map();
-  for (const item of stock)
-    if (item.inStock) {
-      const k = ingredientKey(item.name);
-      if (!distinct.has(k) || !distinct.get(k).label) distinct.set(k, item);
-    }
-  const active = [...distinct.values()];
-  const bases = active.filter((i) => i.category === "Spirits");
-  const get = (names) =>
-    active.find((item) => names.some((n) => provides(item, n)));
-  const fizz = active.filter(
-    (i) =>
-      i.category === "Mixers" &&
-      !["espresso", "cream of coconut"].includes(ingredientKey(i.name)),
+  const catalog = new Map(
+    existing.filter((r) => r.kind === "classic").map((r) => [r.id, r]),
   );
-  const citrus = get(["Lemon juice", "Lime juice"]);
-  const syrups = active.filter((i) => i.category === "Syrups");
-  const sweet = syrups[0];
-  const juices = active.filter(
-    (i) =>
-      i.category === "Juices" &&
-      !["lemon juice", "lime juice", "tomato juice"].includes(
-        ingredientKey(i.name),
-      ),
-  );
-  const vermouth = get(["Dry vermouth", "Sweet vermouth"]);
-  const liqueurs = active.filter(
-    (i) =>
-      i.category === "Liqueurs" &&
-      !/cream|amarula|baileys|coffee|kahlua/.test(ingredientKey(i.name)),
-  );
-  const garnish = active.find(
-    (i) =>
-      i.category === "Garnishes" &&
-      [
-        "mint",
-        "lemon",
-        "lime",
-        "orange",
-        "grapefruit",
-        "basil",
-        "rosemary",
-        "cucumber",
-      ].includes(ingredientKey(i.name)),
-  );
-  const variations = [];
-  function build(base, title, parts, method, flavor, glass) {
-    if (
-      existing.some(
-        (r) =>
-          r.ingredients.length === parts.length &&
-          r.ingredients.every(([n]) =>
-            parts.some(([item]) => provides(item, n)),
-          ),
-      )
-    )
-      return;
-    const ingredients = parts.map(([item, amount, as]) => [
-      as || item.name,
-      amount,
-      "part",
-    ]);
-    const name = title.slice(0, 100);
-    const id = "mix-" + parts.map(([i]) => i.id).join(".");
-    if (variations.some((r) => r.id === id || r.name === name)) return;
-    variations.push({
-      id,
-      name,
+  const active = stock.filter((i) => i.inStock);
+  if (active.length < 2) return [];
+  const has = (n) => active.some((i) => provides(i, n));
+  const seen = new Set(existing.map((r) => signature(r.ingredients)));
+  const suggestions = [];
+  const shake =
+    "Shake with ice and strain into a chilled glass. Taste before changing the sweetness.";
+  function propose(
+    parent,
+    name,
+    ingredients,
+    change,
+    why,
+    method,
+    base,
+    extra = {},
+  ) {
+    const key = signature(ingredients);
+    if (!parent || seen.has(key)) return;
+    const from = parent.name;
+    const summary = `Adapted from ${from}. The linked source describes the starting recipe.`;
+    const rec = {
       kind: "mix",
+      id: "mix-" + parent.id + "-" + normalize(name).replaceAll(" ", "-"),
+      parent: parent.id,
+      name: name.slice(0, 100),
+      edition: "Bar variation",
+      description: change + " " + why,
+      from,
+      base,
       ingredients,
-      description:
-        "From your bar · " +
-        parts.map(([i]) => i.label || i.name).join(", ") +
-        ".",
-      base: base.name,
-      flavors: [flavor],
-      garnish: garnish?.name || "",
-      glass,
-      method,
-      color:
-        {
-          Citrusy: "166 167 49",
-          Fresh: "110 161 168",
-          Fruity: "208 61 73",
-          Herbal: "108 141 80",
-        }[flavor] || "210 93 38",
-    });
+      method: method || shake,
+      flavors: parent.flavors,
+      glass: parent.glass,
+      garnish: "",
+      color: parent.color,
+      ...extra,
+      aliases: from + " variation",
+      attribution: "Starting recipe · " + from,
+      ...(parent.research?.sources?.length
+        ? { research: { summary, sources: parent.research.sources } }
+        : {}),
+    };
+    if (!assess(rec, active).ready) return;
+    suggestions.push(rec);
+    seen.add(key);
   }
-  for (const base of bases) {
-    if (citrus)
-      for (const sweet of syrups.slice(0, 3)) {
-        const juice = provides(citrus, "Lime juice")
-          ? "Lime juice"
-          : "Lemon juice";
-        const syrup =
-          ingredientKey(sweet.name) === "simple syrup"
-            ? ""
-            : sweet.name.replace(/ syrup$/i, "") + " ";
-        build(
-          base,
-          syrup + base.name + " Sour",
-          [
-            [base, 2],
-            [citrus, 1, juice],
-            [sweet, 0.5],
-          ],
-          "Shake with plenty of ice. Taste for sweetness, then strain into a chilled coupe.",
-          "Citrusy",
-          "Coupe",
-        );
-      }
-    if (vermouth) {
-      build(
-        base,
-        base.name + " & " + vermouth.name,
-        [
-          [base, 2],
-          [vermouth, 1],
-        ],
-        "Stir both ingredients with ice until very cold, then strain into a chilled glass.",
-        "Herbal",
-        "Coupe",
-      );
-    }
-    for (const juice of juices.slice(0, 2)) {
-      const fruit = juice.name.replace(/ juice$/i, "");
-      const title =
-        ingredientKey(base.name) === "vodka" &&
-        ingredientKey(juice.name) === "orange juice"
-          ? "Screwdriver"
-          : fruit + " & " + base.name;
-      build(
-        base,
-        title,
-        [
-          [base, 1],
-          [juice, 2],
-        ],
-        "Fill a tall glass with ice, add the spirit and juice, then stir until cold.",
-        "Fruity",
-        "Highball glass",
-      );
-    }
-    if (citrus)
-      for (const liqueur of liqueurs.slice(0, 2)) {
-        const juice = provides(citrus, "Lime juice")
-          ? "Lime juice"
-          : "Lemon juice";
-        build(
-          base,
-          liqueur.name + " & " + base.name + " Sour",
-          [
-            [base, 2],
-            [liqueur, 1],
-            [citrus, 0.75, juice],
-          ],
-          "Shake with ice until chilled. Fine strain into a cold coupe.",
-          "Citrusy",
-          "Coupe",
-        );
-      }
-    for (const mixer of fizz.slice(0, 4)) {
-      build(
-        base,
-        base.name + " & " + mixer.name,
-        [
-          [base, 1],
-          [mixer, 3],
-        ],
-        "Fill a highball with ice. Pour in the spirit and slowly top with the cold mixer. Stir gently.",
-        "Fresh",
-        "Highball glass",
-      );
-    }
-  }
-  const soda = get(["Soda water"]);
-  if (soda && sweet && citrus) {
-    const juice = provides(citrus, "Lime juice") ? "Lime juice" : "Lemon juice";
-    build(
-      sweet,
-      sweet.name.replace(/ syrup$/i, "") + " Fizz",
-      [
-        [sweet, 0.5],
-        [citrus, 1, juice],
-        [soda, 4],
-      ],
-      "Stir the syrup and citrus juice over ice, then add cold soda and stir once more.",
-      "Bubbly",
-      "Highball glass",
+  for (const [
+    id,
+    out,
+    replacement,
+    title,
+    reason,
+    method,
+    factor = 1,
+  ] of swaps) {
+    const parent = catalog.get(id);
+    if (
+      !parent ||
+      !has(replacement) ||
+      !parent.ingredients.some(([n]) => n === out)
+    )
+      continue;
+    if (id === 108 && out === "Prosecco" && has("Prosecco")) continue;
+    const ingredients = parent.ingredients.map(([n, q, u = "part"]) =>
+      n === out ? [replacement, Number((q * factor).toFixed(4)), u] : [n, q, u],
+    );
+    propose(
+      parent,
+      title,
+      ingredients,
+      `Use ${replacement.toLowerCase()} in place of ${out.toLowerCase()} in the ${parent.name}.`,
+      reason,
+      id === 305 ? parent.method : method,
+      parent.ingredients[0][0] === out ? replacement : parent.base,
     );
   }
-  const wine = get(["Sparkling wine"]);
-  if (wine && soda)
-    for (const liqueur of liqueurs) {
-      build(
-        liqueur,
-        liqueur.name + " Spritz",
+  // A family exercise may change several ingredients. Expose the template and
+  // its adjustments in the saved draft. Never pick a liqueur as a syrup.
+  const spirits = [
+    "Gin",
+    "Vodka",
+    "Tequila",
+    "Mezcal",
+    "White rum",
+    "Dark rum",
+    "Aged rum",
+    "Spiced rum",
+    "Rum",
+    "Whiskey",
+    "Cognac",
+    "Brandy",
+    "Pisco",
+    "Cachaça",
+  ].filter(
+    (n) =>
+      has(n) &&
+      !(n === "Brandy" && has("Cognac")) &&
+      !(
+        n === "Rum" &&
+        ["White rum", "Dark rum", "Aged rum", "Spiced rum"].some(has)
+      ),
+  );
+  const citrus = ["Lemon juice", "Lime juice"].filter(has);
+  const sweet = [
+    ...new Map(
+      active
+        .filter(
+          (i) =>
+            i.category === "Syrups" &&
+            (/ syrup$/i.test(i.name) ||
+              ingredientKey(i.name) === "simple syrup"),
+        )
+        .map((i) => [ingredientKey(i.name), i.name]),
+    ).values(),
+  ].slice(0, 4);
+  if (
+    catalog.has(226) &&
+    has("Black raspberry liqueur") &&
+    has("Sparkling wine") &&
+    !has("Champagne")
+  ) {
+    propose(
+      catalog.get(226),
+      "Sparkling Raspberry",
+      [
+        ["Sparkling wine", 90, "ml"],
+        ["Black raspberry liqueur", 10, "ml"],
+      ],
+      "Use the Kir Royal ratio with your sparkling wine and black raspberry liqueur.",
+      "A dry wine offsets the raspberry sweetness.",
+      "Add the liqueur first, then pour in the chilled wine slowly.",
+      "Sparkling wine",
+    );
+  }
+  for (const spirit of spirits) {
+    if (catalog.has(123) && has("Soda water") && spirit !== "Vodka") {
+      propose(
+        catalog.get(123),
+        spirit + " Highball",
         [
-          [wine, 3],
-          [liqueur, 1],
-          [soda, 1],
+          [spirit, 1, "part"],
+          ["Soda water", 3, "part"],
         ],
-        "Pour the chilled wine, liqueur and soda over ice in a wine glass. Stir gently.",
-        "Bubbly",
-        "Wine glass",
+        `Use ${spirit.toLowerCase()} in the house Vodka Soda’s one-to-three ratio.`,
+        "Plain soda lets you taste the base. Keep both the glass and mixer cold.",
+        "Build over ice and add the sparkling water last. Stir gently.",
+        spirit,
+        { color: "128 174 187", flavors: ["Bubbly", "Fresh"] },
       );
     }
-  // Rotate bases as well as build styles when the bar has a large selection.
-  const byBase = new Map();
-  for (const drink of variations) {
-    if (!byBase.has(drink.base)) byBase.set(drink.base, []);
-    byBase.get(drink.base).push(drink);
+    const style = ingredientKey(spirit);
+    const rum = style === "rum" || style.endsWith(" rum");
+    if (catalog.has(123))
+      for (const [mixer, eligible, advice] of [
+        [
+          "Ginger ale",
+          rum || ["whiskey", "vodka", "brandy", "cognac"].includes(style),
+          "Sweet ginger makes a softer finish than plain soda.",
+        ],
+        [
+          "Cola",
+          rum || style === "whiskey",
+          "Cola adds sweetness and spice. Taste before adding any syrup.",
+        ],
+        [
+          "Ginger beer",
+          rum || ["whiskey", "vodka", "tequila"].includes(style),
+          "Use a spicy ginger beer to bring some bite to the finish.",
+        ],
+        [
+          "Grapefruit soda",
+          ["tequila", "mezcal", "gin", "vodka"].includes(style),
+          "Grapefruit adds a tart, slightly bitter edge.",
+        ],
+      ]) {
+        if (!eligible || !has(mixer)) continue;
+        propose(
+          catalog.get(123),
+          spirit + " & " + mixer,
+          [
+            [spirit, 1, "part"],
+            [mixer, 3, "part"],
+          ],
+          `Keep the house Vodka Soda’s one-to-three highball ratio with ${spirit.toLowerCase()} and ${mixer.toLowerCase()}.`,
+          advice,
+          "Pour the spirit over fresh ice. Add the cold mixer last, then stir gently.",
+          spirit,
+          { color: "194 126 65", flavors: ["Bubbly"] },
+        );
+      }
+    if (catalog.has(125) && (rum || style === "tequila" || style === "vodka")) {
+      for (const juice of [
+        "Orange juice",
+        "Pineapple juice",
+        "Cranberry juice",
+      ].filter(has)) {
+        const title = spirit + " & " + juice.replace(/ juice$/, "");
+        propose(
+          catalog.get(125),
+          title,
+          [
+            [spirit, 1, "part"],
+            [juice, 2, "part"],
+          ],
+          `Start with the house Screwdriver’s one-to-two ratio using ${spirit.toLowerCase()} and ${juice.toLowerCase()}.`,
+          "Use cold juice and taste it first. Tart juice changes the balance considerably.",
+          "Build in a tall glass over ice, adding juice last. Stir to combine.",
+          spirit,
+        );
+      }
+    }
+    for (const juice of citrus)
+      for (const syrup of sweet) {
+        if (!catalog.has(110)) continue;
+        const plain = ingredientKey(syrup) === "simple syrup";
+        const accent = plain ? "" : syrup.replace(/ syrup$/i, "") + " ";
+        const name =
+          accent +
+          spirit +
+          " Sour" +
+          (citrus.length > 1 ? " · " + juice.split(" ")[0] : "");
+        const q = plain ? 0.75 : 0.5;
+        propose(
+          catalog.get(110),
+          name,
+          [
+            [spirit, 2, "part"],
+            [juice, 1, "part"],
+            [syrup, q, "part"],
+          ],
+          `Follow the house Whiskey Sour with two parts ${spirit.toLowerCase()} to one part ${juice.toLowerCase()}.`,
+          plain
+            ? "Keep the original ¾ part of simple syrup. Taste for acidity after chilling."
+            : `Start with ½ part of ${syrup.toLowerCase()} instead of ¾ part simple syrup. Taste and add a few drops if the citrus dominates.`,
+          shake,
+          spirit,
+          { glass: "Coupe", color: "183 159 84", flavors: ["Citrusy"] },
+        );
+      }
   }
-  const result = [];
-  while (result.length < variations.length && result.length < 24) {
-    for (const drinks of byBase.values())
-      if (drinks.length) result.push(drinks.shift());
+  if (catalog.has(219) && has("Soda water") && citrus.length) {
+    for (const syrup of sweet) {
+      propose(
+        catalog.get(219),
+        syrup.replace(/ syrup$/i, "") + " Fizz",
+        [
+          [citrus[0], 1, "part"],
+          [syrup, 0.5, "part"],
+          ["Soda water", 4, "part"],
+        ],
+        "Borrow the citrus, syrup and soda of a Gin Fizz and leave out the gin.",
+        "Use extra soda for a long drink. Adjust the syrup only after adding bubbles.",
+        "Shake the juice and syrup with ice. Strain and gently top with cold soda.",
+        "Alcohol-free",
+        { flavors: ["Bubbly", "Citrusy"] },
+      );
+    }
   }
-  return result.slice(0, 24);
+  return suggestions.slice(0, 24);
 }
