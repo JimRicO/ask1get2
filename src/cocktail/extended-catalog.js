@@ -1,6 +1,11 @@
 // A style can have a representative photo and a guide even without a product match.
 // Use a scan in preference to these examples.
 export const styles = {
+  aperitivo: [
+    "select-aperitivo",
+    "Bittersweet · Herbal",
+    "Pour over ice with prosecco and a splash of soda for a spritz.",
+  ],
   "rhum agricole": [
     "rum",
     "Fresh cane · Grassy",
@@ -412,6 +417,23 @@ export const labels = [
     "blind-tiger",
     "blind tiger green gin",
     "Blind Tiger Green|Blind Tiger Green Gin|Blind Tiger Original Gin",
+  ],
+  [
+    "dolin-rouge",
+    "sweet vermouth",
+    "Dolin Rouge Vermouth de Chambéry|Dolin Vermouth de Chambéry Rouge|Dolin Rouge|Dolin Vermouth Rouge|Dolin Rouge Vermouth|Dolin Sweet Vermouth",
+  ],
+  [
+    "select-aperitivo",
+    "aperitivo",
+    "Select Aperitivo Pilla|Select Aperitivo|Pilla Select|Pilla Select Aperitivo|Select Pilla|Aperitivo Select|Aperitivo Select Pilla",
+    "Bitter orange · Spice",
+    "Top with prosecco and soda over ice. Garnish the spritz with a green olive.",
+  ],
+  [
+    "noilly-extra-dry",
+    "dry vermouth",
+    "Noilly Prat Extra Dry|Noilly Prat Extra Dry Vermouth|Noilly Prat Vermouth Extra Dry|Noilly Prat Extra Dry French Vermouth",
   ],
   [
     "noilly-prat",

@@ -245,13 +245,17 @@ export function mount(root, service, collection) {
           x.research?.thumbnail?.url,
         ]),
       );
-      if (ready && signature === next) return;
+      if (ready && signature === next) {
+        enrich(stock);
+        return;
+      }
       stock = data.filter((x) => x.kind === "ingredient");
       personal = data
         .filter((x) => x.kind === "recipe")
         .map((x) => ({ ...x, color: baseColor(x.base) }));
       signature = next;
       ready = true;
+      enrich(stock);
       updateData();
       render();
       if (!editor.open && hash.includes("/")) {
@@ -522,7 +526,7 @@ export function mount(root, service, collection) {
         (!stockGroup || i.category === stockGroup) &&
         normalize([i.name, i.category, i.label].join(" ")).includes(q),
     );
-    enrich(selected);
+    enrich(stock);
     const categories = Object.keys(groups).filter((g) =>
       stock.some((i) => i.category === g),
     );

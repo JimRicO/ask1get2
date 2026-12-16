@@ -1,5 +1,20 @@
 // Product sources and attribution for bundled reference thumbnails.
 export const photoCredits = {
+  "dolin-rouge": {
+    credit: "Dolin",
+    source: "https://www.dolin.fr/produits/vermouth-rouge/",
+  },
+  "select-aperitivo": {
+    credit: "The Greene Grape",
+    source: "https://greenegrapewine.com/products/select-aperitivo",
+    paper: true,
+  },
+  "noilly-extra-dry": {
+    credit: "Virginia ABC",
+    source:
+      "https://www.abc.virginia.gov/products/cordials/noilly-prat-extra-dry-vermouth",
+    paper: true,
+  },
   "artisan-planteur": {
     credit: "Artisan Rhumier",
     source: "https://www.artisanrhumier.com/produit/planteur/",

@@ -70,8 +70,17 @@ export default function Cocktail() {
             (await clean({ data: { imageUrl } })).processedImage,
           scan: (photo) => scan({ data: { photo } }),
           autoResearch: () => shouldResearch(getSommelierPrefs()),
+          autoPhotos: () => getSommelierPrefs().research !== "off",
           research: (kind, query, options = {}) => {
-            if (!shouldResearch(getSommelierPrefs(), !options.automatic))
+            // A saved label can be matched against public product catalogs
+            // without starting a web search by the AI sommelier.
+            const catalogOnly = kind === "ingredient" && options.photoOnly;
+            const prefs = getSommelierPrefs();
+            if (
+              catalogOnly
+                ? prefs.research === "off"
+                : !shouldResearch(prefs, !options.automatic)
+            )
               return Promise.resolve({ disabled: true });
             return research({
               data: {

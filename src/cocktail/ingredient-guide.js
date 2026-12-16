@@ -113,79 +113,109 @@ export function guidePanel(item) {
   return panel + choices + clean;
 }
 
-// Only consider saved ingredients. No keystrokes, photos, other bottles or
-// recipe data leave the browser during automatic research.
-export function createEnricher(service, getStock, notify, signal) {
+// Only saved names go to the catalog. The original image, recipe and
+// tasting notes are never part of an automatic thumbnail request.
+export function createEnricher(
+  service,
+  getStock,
+  notify,
+  signal,
+  now = Date.now,
+) {
   const queued = new Map(),
-    results = new Map();
+    pending = new Map(),
+    attempts = new Map();
   let running = 0;
-  const keyFor = (item) =>
-    JSON.stringify([item.name, item.label, item.photoMode === "scan"]);
-  function current(id, key) {
-    const row = getStock().find((s) => s.id === id);
-    return !signal.aborted &&
-      row &&
-      keyFor(row) === key &&
-      lookupNeeded(row) &&
-      service.autoResearch()
-      ? row
-      : null;
+  function plan(item) {
+    if (!item || !lookupNeeded(item)) return null;
+    const auto = service.autoResearch();
+    const photoOnly = !!item.research || !auto;
+    const named =
+      !!item.label?.trim() || (!!item.photo && /\s/.test(item.name));
+    const withPhoto =
+      (service.autoPhotos?.() ?? auto) &&
+      (named || auto) &&
+      !["scan", "clean"].includes(item.photoMode);
+    if (!withPhoto && photoOnly) return null;
+    const query = searchTerm(item);
+    const options = {
+      automatic: true,
+      label: item.label,
+      withPhoto,
+      photoOnly,
+    };
+    return {
+      query,
+      options,
+      key: JSON.stringify([item.name, item.photoMode, options]),
+    };
   }
-  async function run(id, key) {
+  function current(id, key) {
+    if (signal.aborted) return null;
+    const row = getStock().find((s) => s.id === id);
+    return plan(row)?.key === key ? row : null;
+  }
+  async function run(id, { key, query, options }) {
     try {
-      const first = current(id, key);
-      if (!first) return;
-      // A pre-existing description is independent of a missing bottle photo.
-      // Avoid paying for another AI answer just to complete its thumbnail.
-      const photoOnly = !!first.research;
-      const requestKey = JSON.stringify([key, photoOnly]);
-      if (!results.has(requestKey))
-        results.set(
-          requestKey,
-          service.research("ingredient", searchTerm(first), {
-            automatic: true,
-            label: first.label,
-            withPhoto: first.photoMode !== "scan",
-            photoOnly,
-          }),
+      if (!current(id, key)) return;
+      // Share only in-flight work. A timeout or empty result must never
+      // suppress the bottle for the lifetime of this session.
+      if (!pending.has(key))
+        pending.set(
+          key,
+          service
+            .research("ingredient", query, options)
+            .finally(() => pending.delete(key)),
         );
-      const result = await results.get(requestKey);
+      const result = await pending.get(key);
       const item = current(id, key);
       if (!item || !result || result.disabled) return;
-      if (item.research && !result.thumbnail) return;
-      const data = item.research
-        ? { ...item.research, thumbnail: result.thumbnail }
-        : result;
+      let data = result;
+      if (options.photoOnly) {
+        const { thumbnail } = result;
+        if (!thumbnail) return;
+        const prior = item.research ?? {
+          summary: thumbnail.title,
+          sources: [thumbnail.source],
+        };
+        data = { ...prior, thumbnail };
+      }
       if (!data.sources?.length) return;
       const stored = await service.saveResearch(item, data);
-      const now = current(id, key);
-      if (now && now.revision === item.revision && stored) notify(now, data);
+      const latest = current(id, key);
+      if (latest && latest.revision === item.revision && stored)
+        notify(latest, data);
     } catch {
       /* Offline or no match. Editing and manual research stay available. */
     }
   }
-  const seen = new Set();
   function drain() {
     if (signal.aborted) return;
     while (running < 2 && queued.size) {
-      const [id, key] = queued.entries().next().value;
+      const [id, job] = queued.entries().next().value;
       queued.delete(id);
       running++;
-      void run(id, key).finally(() => {
+      void run(id, job).finally(() => {
         running--;
         drain();
       });
     }
   }
   return (items) => {
-    if (signal.aborted || !service.autoResearch()) return;
+    if (signal.aborted || globalThis.navigator?.onLine === false) return;
     for (const item of items) {
-      if (!lookupNeeded(item)) continue;
-      const key = keyFor(item);
-      const attempt = JSON.stringify([item.id, item.revision, key]);
-      if (seen.has(attempt)) continue;
-      seen.add(attempt);
-      queued.set(item.id, key);
+      const job = plan(item);
+      if (!job) continue;
+      const attempt = JSON.stringify([
+        item.revision,
+        item.name,
+        item.label,
+        item.photoMode,
+      ]);
+      const last = attempts.get(item.id);
+      if (last?.attempt === attempt && last.until > now()) continue;
+      attempts.set(item.id, { attempt, until: now() + 5 * 60_000 });
+      queued.set(item.id, job);
     }
     drain();
   };

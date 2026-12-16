@@ -14,6 +14,7 @@ type Services = Storage & {
     },
   ) => Promise<unknown>;
   autoResearch: () => boolean;
+  autoPhotos: () => boolean;
   go: (hash: string, replace: boolean, recipe: boolean) => void;
   back: () => void;
 };

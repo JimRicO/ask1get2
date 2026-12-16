@@ -46,6 +46,7 @@ export function makeEditor(root, service) {
     </div>
     <datalist id="names">${list(options)}</datalist>
     ${input("label", "Brand or bottle name " + note("Optional"), item.label, "Hendrick’s, house blend…")}
+    ${service.autoPhotos?.() ? '<p class="helper">My bar checks product catalogs by bottle name after saving. Your original photo stays private.</p>' : ""}
     <div class="research-block">
       <button class="text-icon" type="button" id="research">${icon("search")}Research on the web</button>
       <div id="research-info" role="status">${references(item.research)}</div>

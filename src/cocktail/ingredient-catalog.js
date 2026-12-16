@@ -597,7 +597,7 @@ const typeFamilies = [
     "cointreau",
     "triple sec",
   ],
-  ["aperitif", "aperol", "campari"],
+  ["aperitif", "aperitivo", "aperol", "campari"],
 ];
 const styleAliases = new Map(
   Object.entries({
@@ -679,7 +679,8 @@ export function guideFor({ name = "", label = "" }) {
 export function lookupNeeded(item) {
   if (item.kind !== "ingredient" || guideFor(item)?.exact) return false;
   return (
-    !item.research || (!item.research.thumbnail && item.photoMode !== "scan")
+    !item.research ||
+    (!item.research.thumbnail && !["scan", "clean"].includes(item.photoMode))
   );
 }
 export function searchTerm({ name, label = "" }) {

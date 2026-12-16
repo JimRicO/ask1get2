@@ -323,3 +323,200 @@ test("only matching catalog and product image domains are accepted", () => {
     ),
   ).toBeNull();
 });
+
+test("existing bar scans use the matching edition on first render and keep the private fallback", () => {
+  const photo = "https://example.org/private.jpg";
+  for (const [label, name, file] of [
+    ["Dolin Rouge Vermouth de Chambéry", "Sweet vermouth", "dolin-rouge"],
+    ["Dolin Vermouth de Chambery Rouge 750ml", "Red vermouth", "dolin-rouge"],
+    ["Select Aperitivo Pilla", "Aperitivo", "select-aperitivo"],
+    ["Pilla Select Aperitivo", "Aperitif", "select-aperitivo"],
+    ["Noilly Prat Extra Dry", "Dry vermouth", "noilly-extra-dry"],
+    ["Noilly Prat Original Dry", "Dry vermouth", "noilly-prat"],
+    ["Campari Milano Bitter", "Campari", "campari-milano"],
+  ]) {
+    const item = { ...bottle(label, name), photo };
+    const product = pictureFor(item);
+    expect(product.product).toBe(true);
+    expect(product.src).toEndWith("/" + file + ".webp");
+    expect(
+      readFileSync("public" + product.src)
+        .subarray(8, 12)
+        .toString(),
+    ).toBe("WEBP");
+    expect(guidePanel(item)).toContain(product.source);
+    expect(lookupNeeded(item)).toBe(false);
+    expect(thumbnail(item)).toContain('data-fallback="' + photo + '"');
+    expect(pictureFor({ ...item, photoMode: "scan" }).src).toBe(photo);
+  }
+  for (const label of [
+    "Dolin Blanc",
+    "Noilly Prat Rouge",
+    "Noilly Prat Extra Dry Special Edition",
+  ]) {
+    expect(pictureFor({ ...bottle(label, "Vermouth"), photo }).src).toBe(photo);
+  }
+});
+
+test("catalog matching accepts the correct store and preserves flavor, color and age", () => {
+  const origin = "https://www.bittersandbottles.com";
+  const candidate = {
+    vendor: "Lillet",
+    title: "Blanc Aperitif 750 ml",
+    featured_image: {
+      url: "//cdn.shopify.com/s/files/1/1569/9643/files/lillet.jpg?v=12",
+    },
+    url: "/products/lillet-blanc?_pos=2",
+  };
+  const check = (entry, q = "Lillet Blanc Aperitivo", label = "Lillet Blanc") =>
+    matchProduct([entry], q, label, origin);
+  expect(check(candidate)?.source).toBe(origin + "/products/lillet-blanc");
+  expect(check({ ...candidate, title: "Rosé Aperitif" })).toBeNull();
+  expect(
+    check({ ...candidate, title: "Blanc Aperitif Limited Edition" }),
+  ).toBeNull();
+  expect(check({ ...candidate, title: "Blanc Aperitif 12 Years" })).toBeNull();
+  expect(check({ ...candidate, image: sample.image })).toBeNull();
+  expect(
+    check({ ...candidate, url: "https://uptownspirits.com/products/other" }),
+  ).toBeNull();
+  expect(
+    check(
+      { ...candidate, title: "Noilly Prat Original Dry Vermouth" },
+      "Noilly Prat Extra Dry Vermouth",
+      "Noilly Prat Extra Dry",
+    ),
+  ).toBeNull();
+  expect(
+    check(
+      { ...candidate, title: "Lillet Blanc Aperitif" },
+      "Lillet Blanc Aperitif Aperitivo",
+      "Lillet Blanc Aperitif",
+    )?.title,
+  ).toBe("Lillet Blanc Aperitif");
+});
+
+test("catalog only mode fills a fresh entry without sending a scan or triggering text research", async () => {
+  const scan = {
+    ...bottle("Tanqueray Flor de Sevilla"),
+    photo: "https://example.org/private.jpg",
+  };
+  const rows = [
+    scan,
+    { ...scan, id: "pinned", photoMode: "scan" },
+    { ...scan, id: "clean", photoMode: "clean", cleanThumb: "custom" },
+    { ...scan, id: "plain", name: "Gin", label: "" },
+    { ...scan, id: "local", label: "Hendrick’s" },
+  ];
+  const requests = [],
+    writes = [];
+  let photos = false;
+  const enrich = createEnricher(
+    {
+      autoResearch: () => false,
+      autoPhotos: () => photos,
+      async research(...args) {
+        requests.push(args);
+        return { thumbnail: found.thumbnail };
+      },
+      async saveResearch(row, result) {
+        writes.push(row.id);
+        ingredientData.parse({ ...row, research: result });
+        return true;
+      },
+    },
+    () => rows,
+    (row, result) => {
+      row.research = result;
+    },
+    new AbortController().signal,
+  );
+  enrich(rows);
+  expect(requests).toHaveLength(0);
+  photos = true;
+  enrich(rows);
+  enrich(rows);
+  await next();
+  expect(requests).toEqual([
+    [
+      "ingredient",
+      "Tanqueray Flor de Sevilla Gin",
+      {
+        label: scan.label,
+        automatic: true,
+        withPhoto: true,
+        photoOnly: true,
+      },
+    ],
+  ]);
+  expect(writes).toEqual(["b1"]);
+  expect(scan.research.sources).toEqual([found.thumbnail.source]);
+  expect(pictureFor(scan).src).toBe(found.thumbnail.url);
+  expect(thumbnail(scan)).toContain(scan.photo);
+});
+
+test("a failed or empty catalog request retries after a cooldown, with one lookup for two saved bottles", async () => {
+  const rows = [
+    bottle("Tanqueray Flor de Sevilla"),
+    { ...bottle("Tanqueray Flor de Sevilla"), id: "another" },
+  ];
+  let clock = 0,
+    calls = 0;
+  const run = createEnricher(
+    {
+      autoResearch: () => false,
+      autoPhotos: () => true,
+      async research() {
+        calls++;
+        if (calls === 1) throw Error("offline");
+        if (calls === 2) return null;
+        return { thumbnail: found.thumbnail };
+      },
+      async saveResearch() {
+        return true;
+      },
+    },
+    () => rows,
+    (row, result) => {
+      row.research = result;
+    },
+    new AbortController().signal,
+    () => clock,
+  );
+  for (let i = 1; i <= 3; i++) {
+    run(rows);
+    await next();
+    run(rows);
+    expect(calls).toBe(i);
+    clock += 300001;
+  }
+  expect(
+    rows.every((row) => pictureFor(row)?.src === found.thumbnail.url),
+  ).toBe(true);
+});
+
+test("opting out while a catalog match is pending prevents a write", async () => {
+  const rows = [bottle("Tanqueray Flor de Sevilla")];
+  let photos = true,
+    writes = 0;
+  const run = createEnricher(
+    {
+      autoResearch: () => false,
+      autoPhotos: () => photos,
+      async research() {
+        return { thumbnail: found.thumbnail };
+      },
+      async saveResearch() {
+        writes++;
+        return true;
+      },
+    },
+    () => rows,
+    () => writes++,
+    new AbortController().signal,
+  );
+  run(rows);
+  photos = false;
+  await next();
+  expect(writes).toBe(0);
+});
