@@ -14,6 +14,59 @@ export type Database = {
   }
   public: {
     Tables: {
+      cocktail_catalog: {
+        Row: {
+          card_png: string
+          drink_png: string
+          id: number
+          recipe: NonNullable<Json>
+        }
+        ComputedFields: never
+        Insert: {
+          card_png: string
+          drink_png: string
+          id: number
+          recipe: NonNullable<Json>
+        }
+        Update: {
+          card_png?: string
+          drink_png?: string
+          id?: number
+          recipe?: NonNullable<Json>
+        }
+        Relationships: []
+      }
+      cocktail_entries: {
+        Row: {
+          id: string
+          kind: string
+          payload: NonNullable<Json>
+          photo_path: string | null
+          revision: number
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          id?: string
+          kind: string
+          payload?: NonNullable<Json>
+          photo_path?: string | null
+          revision?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          id?: string
+          kind?: string
+          payload?: NonNullable<Json>
+          photo_path?: string | null
+          revision?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       profiles: {
         Row: {
           avatar_url: string | null
