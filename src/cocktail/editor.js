@@ -23,8 +23,15 @@ export function makeEditor(root, service) {
           `<option${v === selected ? " selected" : ""} value="${esc(v)}">${esc(v)}</option>`,
       )
       .join("");
-  const input = (id, title, value = "", placeholder = "", extra = "") =>
-    `<label class="field">${title}<input id="${id}" name="${id}" value="${esc(value)}" placeholder="${esc(placeholder)}" maxlength="100" ${extra}></label>`;
+  const input = (
+    id,
+    title,
+    value = "",
+    placeholder = "",
+    extra = "",
+    max = 100,
+  ) =>
+    `<label class="field">${title}<input id="${id}" name="${id}" value="${esc(value)}" placeholder="${esc(placeholder)}" maxlength="${max}" ${extra}></label>`;
   const note = (s) => `<span class="optional">${s}</span>`;
   const addPhoto = (recipe, item) => `<section class="photo-upload">
   <div class="preview" ${item.photo ? "" : "hidden"}><img alt="Selected photo" ${item.photo ? `src="${photoURL(item)}"` : ""}><button type="button" class="circle" id="remove-photo" aria-label="Remove photo">${icon("close")}</button></div>
@@ -69,13 +76,14 @@ export function makeEditor(root, service) {
     const available = [
       ...new Set(stock.filter((i) => i.inStock).map((i) => i.name)),
     ];
-    return `${input("name", "Cocktail name", item.name, "Give your cocktail a name", "required")}
+    return `${item.inspiredBy ? `<p class="helper remix-origin">Inspired by <strong>${esc(item.inspiredBy.name)}</strong></p>` : ""}
+    ${input("name", "Cocktail name", item.name, "Give your cocktail a name", "required")}
     ${item.research ? `<div class="draft-source"><p class="helper">Check the measures and method before saving.</p>${references(item.research)}</div>` : ""}
     ${addPhoto(true, item)}
     <div class="fields">
       ${input("baseName", "Base", item.base, "First ingredient", 'list="bases"')}
       <datalist id="bases">${list([...groups.Spirits, "Wine", "Alcohol-free", "Other"])}</datalist>
-      ${input("flavorName", "Flavor", item.flavors?.[0], "Fresh, spicy…", 'list="flavors"')}
+      ${input("flavorName", "Flavors", item.flavors?.join(", "), "Fresh, spicy…", 'list="flavors"', 814)}
       <datalist id="flavors">${list(["Fresh", "Citrusy", "Sweet", "Dry", "Creamy", "Spicy", "Fruity", "Bittersweet", "Herbal", "Bold", "Bubbly", "Savory", "Coffee"])}</datalist>
     </div>
     <div class="recipe-lines">
@@ -146,10 +154,13 @@ export function makeEditor(root, service) {
   }) {
     const recipe = kind === "recipe";
     const editing = item.kind === kind && item.id;
+    const remix = recipe && !editing && item.inspiredBy;
     const title = recipe
       ? editing
         ? "Edit cocktail"
-        : "Create cocktail"
+        : remix
+          ? "Remix cocktail"
+          : "Create cocktail"
       : editing
         ? "Edit ingredient"
         : scan
@@ -162,7 +173,7 @@ export function makeEditor(root, service) {
       <div id="form-error" role="alert" hidden></div>
       <div id="normal-actions">
         ${editing ? `<button type="button" class="text-icon danger" id="remove">${icon("trash")}Delete</button>` : `<button type="button" id="cancel-edit" class="text-icon">Cancel</button>`}
-        <button class="primary" id="save-entry">${editing ? "Save changes" : recipe ? "Save cocktail" : "Add to my bar"}</button>
+        <button class="primary" id="save-entry">${editing ? "Save changes" : remix ? "Save remix" : recipe ? "Save cocktail" : "Add to my bar"}</button>
       </div>
       <div id="confirm-actions" hidden><p>Delete this ${recipe ? "cocktail" : "ingredient"} and its photo?</p><button type="button" id="keep" class="text-icon">Keep</button><button class="secondary danger" id="confirm-delete" type="button">Delete</button></div>
     </footer>
@@ -513,6 +524,17 @@ export function makeEditor(root, service) {
         if (!values.method)
           return message("Describe how to make this cocktail.");
         const { name, method, description, glass, garnish } = values;
+        const flavors =
+          values.flavorName === item.flavors?.join(", ")
+            ? item.flavors
+            : values.flavorName
+                .split(",")
+                .map((f) => f.trim())
+                .filter(Boolean);
+        if (flavors.length > 8 || flavors.some((f) => f.length > 100))
+          return message(
+            "Enter up to 8 flavors, with at most 100 characters each.",
+          );
         data = {
           name,
           base: values.baseName || ingredients[0][0],
@@ -521,7 +543,8 @@ export function makeEditor(root, service) {
           description,
           glass,
           garnish,
-          flavors: [values.flavorName || "House recipe"],
+          flavors: flavors.length ? flavors : ["House recipe"],
+          ...(item.inspiredBy ? { inspiredBy: item.inspiredBy } : {}),
         };
       } else {
         const { name, label, category } = values;

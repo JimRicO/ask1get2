@@ -5,7 +5,14 @@ import {
   onPhotoError,
   profileFor,
 } from "./ingredient-guide.js";
-import { matches, measure, slug, normalize } from "./recipes.js";
+import {
+  matches,
+  measure,
+  slug,
+  normalize,
+  remixDraft,
+  guidanceCard,
+} from "./recipes.js";
 import { classics } from "./reference.js";
 import {
   libraryMarkup,
@@ -894,7 +901,7 @@ export function mount(root, service, collection) {
           empty = [
             "book",
             "Start your recipe book",
-            "Create a cocktail or open any recipe and choose “Make a variation”.",
+            "Create a cocktail or open a recipe and choose “Remix cocktail”.",
             action("explore", "Explore cocktails"),
           ];
         if (picks) {
@@ -1111,14 +1118,10 @@ export function mount(root, service, collection) {
         launch("recipe", current);
         break;
       case "remix":
-        launch("recipe", {
-          ...current,
-          name:
-            current.kind === "mix"
-              ? current.name
-              : (current.name + " variation").slice(0, 100),
-          photo: false,
-        });
+        launch("recipe", remixDraft(current));
+        break;
+      case "save-mix":
+        launch("recipe", { ...current, photo: false });
         break;
       case "reset":
         reset();
@@ -1158,53 +1161,6 @@ export function mount(root, service, collection) {
     });
     $("#servingLabel").textContent = servings === 1 ? "Serving" : "Servings";
   }
-  function copyText() {
-    return [
-      current.name +
-        " · " +
-        servings +
-        (servings === 1 ? " serving" : " servings"),
-      ...current.ingredients.map((ing) => measured(ing) + " — " + ing[0]),
-      current.garnish && "Garnish with " + current.garnish.toLowerCase() + ".",
-      current.glass && "Serve in a " + current.glass.toLowerCase() + ".",
-      current.note,
-      "",
-      "Suggested method",
-      current.method,
-      current.research?.summary,
-      ...(current.research?.sources || []),
-    ]
-      .filter((line) => line !== undefined)
-      .join("\n");
-  }
-  async function copyRecipe() {
-    const btn = $("#copy");
-    const txt = copyText();
-    let success = false;
-    try {
-      await navigator.clipboard.writeText(txt);
-      success = true;
-    } catch {
-      if (!btn.isConnected) return;
-      const area = $("#manualCopy");
-      area.value = txt;
-      area.hidden = false;
-      area.select();
-      try {
-        success = document.execCommand("copy");
-      } catch {
-        /* Leave text selected. */
-      }
-      if (success) area.hidden = true;
-    }
-    btn.innerHTML = success
-      ? icon("check") + "Copied"
-      : icon("copy") + "Select to copy";
-    setTimeout(() => {
-      btn.innerHTML = icon("copy") + "Copy recipe";
-    }, 2400);
-  }
-
   function matchDetail(rec) {
     const item = selectedBottle();
     const m = assess(rec, stock, item);
@@ -1223,6 +1179,17 @@ export function mount(root, service, collection) {
   function showRecipe(rec) {
     current = rec;
     servings = 1;
+    const guidance = guidanceCard(rec, originals);
+    const source =
+      rec.inspiredBy &&
+      all.find((r) => String(r.id) === rec.inspiredBy.id && r.id !== rec.id);
+    const credit = rec.inspiredBy
+      ? `<p class="remix-credit">Inspired by ${
+          source
+            ? `<button type="button" class="text-icon" id="remix-source">${esc(source.name)} ${icon("next")}</button>`
+            : esc(rec.inspiredBy.name)
+        }</p>`
+      : "";
     const selected = selectedBottle();
     const match = picks?.all.find((m) => m.rec.id === rec.id);
     const ingredientName = (name, index) =>
@@ -1245,8 +1212,9 @@ export function mount(root, service, collection) {
       <div class="detail">
         <div class="detail-head">
           <h2 id="recipeTitle">${esc(rec.name)}</h2>
+          ${credit}
           ${rec.description ? `<p class="recipe-description">${esc(rec.description)}</p>` : ""}
-          ${rec.kind === "recipe" ? action("edit", "Edit cocktail", "note", "text-icon recipe-edit") : action("remix", rec.kind === "mix" ? "Save to my recipes" : "Make a variation", "plus", "text-icon recipe-edit")}
+          ${rec.kind === "recipe" ? action("edit", "Edit cocktail", "note", "text-icon recipe-edit") : rec.kind === "mix" ? action("save-mix", "Save to my recipes", "plus", "text-icon recipe-edit") : ""}
         </div>
         <div class="row scale">
           <h3>Ingredients</h3>
@@ -1276,7 +1244,7 @@ export function mount(root, service, collection) {
         </details>`
             : ""
         }
-        ${rec.note ? `<p class="recipe-note">${esc(rec.note)}${rec.id === 4 ? ' <a target="_blank" rel="noopener noreferrer" href="https://www.poison.org/articles/activated-charcoal">Poison Control</a>' : ""}</p>` : ""}
+        ${guidance?.note ? `<p class="recipe-note">${esc(guidance.note)}${guidance.id === 4 ? ' <a target="_blank" rel="noopener noreferrer" href="https://www.poison.org/articles/activated-charcoal">Poison Control</a>' : ""}</p>` : ""}
         <div class="finish">
           ${rec.garnish ? `<div><b>Garnish</b><span>${esc(rec.garnish)}</span></div>` : ""}
           ${rec.glass ? `<div><b>Glass</b><span>${esc(rec.glass)}</span></div>` : ""}
@@ -1286,10 +1254,9 @@ export function mount(root, service, collection) {
         ${matchDetail(rec)}
         ${connections(rec, getRec, picks ? picks.mixes.filter((m) => m.ready).map((m) => m.rec) : variations)}
         <div class="bottom">
-          <button id="copy" class="text-icon">${icon("copy")}Copy recipe</button>
+          ${action("remix", "Remix cocktail", "mix", "text-icon")}
           <button id="note" class="text-icon" ${rec.kind === "mix" ? "hidden" : ""} aria-expanded="false" aria-controls="noteBody">${icon("note")}My notes</button>
         </div>
-        <textarea aria-label="Recipe text" id="manualCopy" readonly hidden></textarea>
         <div id="noteBody" hidden>
           <textarea id="notes" aria-label="My notes" placeholder="Add a tasting note or your own twist…" rows="3" maxlength="3000"></textarea>
           <p role="status" id="noteStatus">Saved on this device</p>
@@ -1307,7 +1274,18 @@ export function mount(root, service, collection) {
       servings = Math.min(24, servings + 1);
       updateServings();
     };
-    $("#copy").onclick = copyRecipe;
+    if (source)
+      $("#remix-source", dialog).onclick = () => {
+        if (page === "bottle" && !getRec(source.id)) {
+          // The remix may use a bottle absent from the original.
+          go(
+            "#recipe/" + (source.kind === "recipe" ? source.id : slug(source)),
+            true,
+            !!history.state?.cocktailRecipe,
+          );
+          route();
+        } else openRecipe(source);
+      };
     $("#notes").value = read(noteKey(rec.id), "");
     $("#notes").oninput = (e) => {
       const ok = write(noteKey(rec.id), e.target.value);

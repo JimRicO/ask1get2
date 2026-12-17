@@ -1,6 +1,8 @@
 import { test, expect } from "bun:test";
 import { createClient } from "@supabase/supabase-js";
 import { cocktailStore } from "./store";
+import { remixDraft } from "./recipes.js";
+import { classics } from "./reference.js";
 
 const owner = "43241546-d33b-4bd2-9c64-af6857ec2411";
 function fixture() {
@@ -228,4 +230,35 @@ test("a later photo match fills the missing thumbnail and never replaces existin
   expect(await store.saveResearch(pinned, { ...research, thumbnail })).toBe(
     false,
   );
+});
+
+test("a remix is inserted under its own ID and retains its source after reload and edits", async () => {
+  const { store, requests } = fixture();
+  const source = {
+    ...classics.find((r) => r.id === 209),
+    kind: "recipe",
+    id: crypto.randomUUID(),
+    revision: 2,
+  };
+  const id = crypto.randomUUID(),
+    data = remixDraft(source);
+  data.ingredients.push(["Gin", 1, "part"]);
+  await store.change({ id, kind: "recipe", revision: 0, data });
+  expect(requests[0].kind).toBe("POST");
+  const [saved] = await store.list();
+  expect(saved.id).toEqual(id);
+  expect(saved.revision).toBe(1);
+  expect(saved.inspiredBy).toEqual({ id: source.id, name: source.name });
+  expect(saved.ingredients).toEqual(data.ingredients);
+  expect(saved.flavors).toEqual(source.flavors);
+  const edited = await store.change({
+    id,
+    kind: "recipe",
+    revision: 1,
+    data: { ...saved, name: "My house version" },
+  });
+  expect(edited.inspiredBy).toEqual(saved.inspiredBy);
+  expect(
+    requests.filter((r) => r.kind === "PATCH").map((r) => r.query.id),
+  ).toEqual(["eq." + id]);
 });

@@ -1078,7 +1078,7 @@ export const lessons = [
     "Read a recipe family",
     "Keep the structure",
     "A recipe family lets you recognize what each ingredient does. Compare a Negroni to a Boulevardier. Gin becomes whiskey and the proportion of the base increases, while the bitter and sweet components stay equal.",
-    "Using Make a variation, change just one ingredient. Save your version, record the difference and adjust the ratio on the next try.",
+    "Choose Remix cocktail and change just one ingredient. Save your version, record the difference and adjust the ratio on the next try.",
     [101, 202, 209],
     "Cocktail Codex",
     codex,

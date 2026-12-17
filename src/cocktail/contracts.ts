@@ -91,6 +91,7 @@ export const recipeData = z.object({
   glass: short.default(""),
   garnish: short.default(""),
   research: evidence.optional(),
+  inspiredBy: z.object({ id: name, name }).optional().catch(undefined),
 });
 export const ingredientData = scanResult.extend({
   inStock: z.boolean(),
@@ -104,7 +105,9 @@ export const ingredientData = scanResult.extend({
     .optional()
     .catch(undefined),
 });
-export const searchedRecipe = recipeData.extend({ research: evidence });
+export const searchedRecipe = recipeData
+  .omit({ inspiredBy: true })
+  .extend({ research: evidence });
 export function parseResult(text?: string) {
   if (!text) return null;
   try {

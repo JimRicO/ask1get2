@@ -26,6 +26,45 @@ export const normalize = (str) =>
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 export const slug = (recipe) => normalize(recipe.name).replaceAll(" ", "-");
+
+// Copy the editable single-serving formula. A fresh draft must never carry
+// the source's database identity, private photo, or edition attribution.
+export function remixDraft(recipe) {
+  const suffix = " Remix";
+  // A generated variation may disappear when stock changes. Its starting
+  // recipe is a permanent record in the catalog.
+  const variation = recipe.kind === "mix";
+  return {
+    name: recipe.name.slice(0, 100 - suffix.length).trimEnd() + suffix,
+    base: recipe.base,
+    flavors: [...recipe.flavors],
+    ingredients: recipe.ingredients.map(([name, amount, unit = "part"]) => [
+      name,
+      amount,
+      unit,
+    ]),
+    method: recipe.method,
+    description: recipe.description,
+    glass: recipe.glass,
+    garnish: recipe.garnish,
+    inspiredBy: {
+      id: String(variation ? recipe.parent : recipe.id),
+      name: variation ? recipe.from : recipe.name,
+    },
+  };
+}
+
+// Keep the catalog's ingredient guidance relevant even for a remix of a remix.
+// Private tasting notes are stored separately under the individual recipe ID.
+export function guidanceCard(recipe, originals) {
+  if (recipe.note || !recipe.inspiredBy) return recipe;
+  const ingredients = recipe.ingredients.map(([name]) => normalize(name));
+  if (ingredients.some((name) => /\bcharcoal\b/.test(name)))
+    return originals.find((card) => card.id === 4);
+  if (ingredients.includes("watermelon juice"))
+    return originals.find((card) => card.id === 6);
+}
+
 export function matches(recipe, query) {
   const source = normalize(
     [
