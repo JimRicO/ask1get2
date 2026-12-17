@@ -3,6 +3,7 @@ import { books, classics, lessons, related } from "./reference.js";
 import { libraryMarkup, partMeasures, connections } from "./library.js";
 import {
   assess,
+  bottleSuggestions,
   compose,
   groupFor,
   ingredientNames,
@@ -191,4 +192,143 @@ test("wine, historical riffs and family suggestions remain editable, scaled and 
   const full = compose(stock(...ingredientNames), classics);
   expect(new Set(full.map((r) => r.id)).size).toBe(full.length);
   for (const r of full) expect(draft(r).success).toBe(true);
+});
+
+test("bottle suggestions use the selected label even with another vermouth earlier on the shelf", () => {
+  const items = stock(
+    "Sweet vermouth",
+    "Sweet vermouth",
+    "Campari",
+    "Gin",
+    "Vodka",
+    "Tonic water",
+  );
+  items[0].label = "Martini Rosso";
+  const dolin = items[1];
+  dolin.label = "Dolin Rouge Vermouth de Chambéry";
+  const personal = {
+    kind: "recipe",
+    id: "private",
+    name: "Red house",
+    ingredients: [
+      [dolin.label, 1],
+      ["Gin", 2],
+    ],
+  };
+  const original = {
+    id: 2,
+    name: "House pour",
+    ingredients: [
+      ["Sweet vermouth", 1],
+      ["Vodka", 1],
+    ],
+  };
+  const picks = bottleSuggestions(dolin, items, [
+    ...classics,
+    personal,
+    original,
+  ]);
+  const negroni = picks.ready.find((m) => m.rec.id === 101);
+  expect(negroni.rows.find((row) => row.selected).item).toBe(dolin);
+  expect(picks.classics.map((m) => m.rec.id)).toContain(101);
+  expect(picks.ready.map((m) => m.rec.id)).toContain("private");
+  expect(picks.ready.map((m) => m.rec.id)).toContain(2);
+  expect(picks.classics.every((m) => m.rec.kind === "classic")).toBe(true);
+  expect(picks.all.every((m) => m.rows.some((row) => row.item === dolin))).toBe(
+    true,
+  );
+  expect(picks.near.some((m) => m.rec.name === "Americano")).toBe(true);
+  expect(picks.near.some((m) => m.rec.name === "Manhattan")).toBe(true);
+  expect(picks.near.every((m) => [1, 2].includes(m.missing.length))).toBe(true);
+  expect(picks.all.map((m) => m.rec.name)).not.toContain("Gin & Tonic");
+  expect(picks.all.map((m) => m.missing.length)).toEqual(
+    picks.all.map((m) => m.missing.length).sort((a, b) => a - b),
+  );
+});
+
+test("an empty bottle is discoverable but cannot borrow a same-style bottle's stock", () => {
+  const items = stock("Dry vermouth", "Dry vermouth", "Gin");
+  const item = items[1];
+  item.label = "Noilly Prat Extra Dry";
+  item.inStock = false;
+  const picks = bottleSuggestions(item, items, classics);
+  expect(picks.ready).toHaveLength(0);
+  expect(picks.near.find((m) => m.rec.id === 201)?.missing).toEqual([
+    "Dry vermouth",
+  ]);
+  expect(picks.classics.some((m) => m.rec.name.includes("1930"))).toBe(true);
+  expect(assess(find(201), items).ready).toBe(true);
+  item.inStock = true;
+  expect(
+    bottleSuggestions(item, items, classics)
+      .ready.find((m) => m.rec.id === 201)
+      .rows.find((r) => r.selected).item,
+  ).toBe(item);
+});
+
+test("Select has its own measured riffs without counting as Campari or Aperol", () => {
+  const items = stock("Aperitivo", "Gin", "Sweet vermouth");
+  const item = items[0];
+  item.label = "Select Aperitivo Pilla";
+  const picks = bottleSuggestions(item, items, classics);
+  expect(picks.ready.map((m) => m.rec.name)).toContain("Aperitivo Negroni");
+  expect(picks.all.map((m) => m.rec.id)).not.toContain(101);
+  expect(picks.all.map((m) => m.rec.id)).not.toContain(108);
+  const spritz = picks.mixes.find((m) => m.rec.name === "Aperitivo Spritz");
+  expect(spritz.missing).toEqual(["Prosecco", "Soda water"]);
+  expect(spritz.rec.ingredients).toEqual([
+    ["Prosecco", 3, "part"],
+    ["Aperitivo", 2, "part"],
+    ["Soda water", 1, "part"],
+  ]);
+  expect(draft(spritz.rec).success).toBe(true);
+  expect(compose(items, classics).some((r) => r.id === spritz.rec.id)).toBe(
+    false,
+  );
+  items.push(...stock("Soda water", "Prosecco"));
+  expect(
+    bottleSuggestions(item, items, classics).ready.some(
+      (m) => m.rec.id === spritz.rec.id,
+    ),
+  ).toBe(true);
+  expect(find(108).ingredients[1][0]).toBe("Aperol");
+});
+
+test("names, notes, garnishes and competing brands alone cannot qualify a drink", () => {
+  const items = stock("Gin", "Sweet vermouth", "Soda water");
+  items[0].label = "Tanqueray";
+  const recipes = [
+    {
+      id: "other",
+      kind: "recipe",
+      ingredients: [
+        ["Hendrick’s", 1],
+        ["Soda water", 1],
+      ],
+    },
+    {
+      id: "name",
+      kind: "recipe",
+      name: "Tanqueray",
+      garnish: "Gin",
+      description: "Gin",
+      ingredients: [["Soda water", 2]],
+    },
+  ];
+  expect(bottleSuggestions(items[0], items, recipes).all).toHaveLength(0);
+  const unknown = stock("House cordial")[0];
+  expect(
+    bottleSuggestions(unknown, [unknown, ...items], classics).all,
+  ).toHaveLength(0);
+});
+
+test("filtering happens before the variation limit for a bottle in a large bar", () => {
+  const items = stock(...ingredientNames);
+  const item = items.find((i) => i.name === "Pisco");
+  const picks = bottleSuggestions(item, items, classics);
+  expect(picks.mixes.length).toBeGreaterThan(0);
+  expect(
+    picks.mixes.every((m) => m.rows.some((row) => row.item === item)),
+  ).toBe(true);
+  expect(new Set(picks.all.map((m) => m.rec.id)).size).toBe(picks.all.length);
 });

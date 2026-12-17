@@ -26,6 +26,7 @@ export const groups = {
   Liqueurs: [
     "Campari",
     "Aperol",
+    "Aperitivo",
     "Cointreau",
     "Triple sec",
     "Kahlúa",
@@ -160,6 +161,12 @@ for (const [canonical, ...variants] of [
     "martini extra dry",
   ],
   ["Noilly Prat vermouth", "noilly prat", "noilly prat dry"],
+  [
+    "Aperitivo",
+    "select aperitivo",
+    "select aperitivo pilla",
+    "pilla select aperitivo",
+  ],
   [
     "White rum",
     "blanco rum",
@@ -495,7 +502,10 @@ const gives = new Map(
   }),
 );
 export function provides(item, name) {
-  if (!item.inStock) return false;
+  return item.inStock && fits(item, name);
+}
+// A bottle can belong in a recipe even when it is waiting to be restocked.
+function fits(item, name) {
   const want = ingredientKey(name),
     have = ingredientKey(item.name);
   if (want === have || (item.label && clean(item.label) === clean(name)))
@@ -530,13 +540,35 @@ const ignore = new Set([
   "water",
   "still water",
 ]);
-export function assess(rec, stock) {
+function matchesBottle(bottle, name, stock) {
+  if (!fits(bottle, name)) return false;
+  const role = clean(name);
+  if (role === clean(bottle.label || "") || role === clean(bottle.name))
+    return true;
+  // Preserve explicit brands in personal recipes.
+  const required = brandMatch(role);
+  if (required && normalize(required.name) !== role) {
+    return required.terms.some((t) =>
+      contains(clean(bottle.label || bottle.name), t),
+    );
+  }
+  return (
+    known.has(role) || !stock.some((i) => i.label && clean(i.label) === role)
+  );
+}
+export function assess(rec, stock, bottle) {
   const rows = rec.ingredients.map(([name]) => {
     const optional =
       ignore.has(ingredientKey(name)) ||
       (rec.id === 3 && name === "Pasteurized egg yolk");
-    const item = stock.find((item) => provides(item, name));
-    return { name, item, optional };
+    const selected =
+      !!bottle && !optional && matchesBottle(bottle, name, stock);
+    const item = selected
+      ? bottle.inStock
+        ? bottle
+        : undefined
+      : stock.find((item) => provides(item, name));
+    return { name, item, optional, selected };
   });
   const needed = rows.filter((r) => !r.optional);
   const missing = needed.filter((r) => !r.item).map((r) => r.name);
@@ -559,22 +591,60 @@ export function assess(rec, stock) {
     garnishMissing,
   };
 }
-export function rank(recipes, stock) {
+export function rank(recipes, stock, bottle) {
   return recipes
-    .map((r) => assess(r, stock))
-    .filter((m) => m.have > 0)
+    .map((r) => assess(r, stock, bottle))
+    .filter((m) => (bottle ? m.rows.some((row) => row.selected) : m.have > 0))
     .sort(
       (a, b) =>
         a.missing.length - b.missing.length ||
+        (bottle &&
+          Number(a.rec.kind === "mix") - Number(b.rec.kind === "mix")) ||
         a.garnishMissing.length - b.garnishMissing.length ||
         b.have / b.total - a.have / a.total ||
         b.have - a.have,
     );
 }
 
+export function bottleSuggestions(bottle, stock, recipes) {
+  const variations = compose(stock, recipes, bottle);
+  const all = rank([...recipes, ...variations], stock, bottle);
+  return {
+    all,
+    ready: all.filter((m) => m.ready),
+    near: all.filter((m) => m.missing.length === 1 || m.missing.length === 2),
+    classics: all.filter((m) => m.rec.kind === "classic"),
+    mixes: all.filter((m) => m.rec.kind === "mix"),
+  };
+}
+
 // A proposed swap keeps the parent's measured ingredient roles intact.
 // Only use the substitutions below, and never rewrite an original or a personal recipe.
 const swaps = [
+  [
+    108,
+    "Aperol",
+    "Aperitivo",
+    "Aperitivo Spritz",
+    "Use dry Prosecco to balance the bittersweet aperitivo. Finish with a green olive.",
+    "Pour the chilled Prosecco, aperitivo and soda over ice. Stir gently.",
+  ],
+  [
+    101,
+    "Campari",
+    "Aperitivo",
+    "Aperitivo Negroni",
+    "Keep the three pours equal for the first taste. Adjust the vermouth for the sweetness of your aperitivo.",
+    "Stir the three ingredients over ice. Strain over a large cube.",
+  ],
+  [
+    123,
+    "Vodka",
+    "Aperitivo",
+    "Aperitivo & Soda",
+    "Soda keeps the bittersweet finish light and lets the aperitivo lead.",
+    "Pour the aperitivo over ice in a tall glass. Add the cold soda and stir once.",
+  ],
   [
     225,
     "Crème de cassis",
@@ -777,13 +847,16 @@ const signature = (items) =>
     .map(([n]) => ingredientKey(n))
     .sort()
     .join("|");
-export function compose(stock, existing) {
+export function compose(stock, existing, bottle) {
   const catalog = new Map(
     existing.filter((r) => r.kind === "classic").map((r) => [r.id, r]),
   );
-  const active = stock.filter((i) => i.inStock);
-  if (active.length < 2) return [];
-  const has = (n) => active.some((i) => provides(i, n));
+  const active = stock.filter((i) => i.inStock && i !== bottle);
+  // Include the selected bottle when building candidates, then assess its
+  // actual availability below. For you still offers only complete variations.
+  if (bottle) active.unshift(bottle);
+  if (!bottle && active.length < 2) return [];
+  const has = (n) => active.some((i) => fits(i, n));
   const seen = new Set(existing.map((r) => signature(r.ingredients)));
   const suggestions = [];
   const shake =
@@ -824,7 +897,9 @@ export function compose(stock, existing) {
         ? { research: { summary, sources: parent.research.sources } }
         : {}),
     };
-    if (!assess(rec, active).ready) return;
+    if (bottle && !ingredients.some(([name]) => fits(bottle, name))) return;
+    const match = assess(rec, stock, bottle);
+    if (bottle ? match.missing.length > 2 : !match.ready) return;
     suggestions.push(rec);
     seen.add(key);
   }
@@ -840,7 +915,7 @@ export function compose(stock, existing) {
     const parent = catalog.get(id);
     if (
       !parent ||
-      !has(replacement) ||
+      (!bottle && !has(replacement)) ||
       !parent.ingredients.some(([n]) => n === out)
     )
       continue;
@@ -1040,5 +1115,10 @@ export function compose(stock, existing) {
       );
     }
   }
-  return suggestions.slice(0, 24);
+  // Filter before limiting so a large bar still shows the selected bottle.
+  return bottle
+    ? rank(suggestions, stock, bottle)
+        .slice(0, 24)
+        .map((m) => m.rec)
+    : suggestions.slice(0, 24);
 }

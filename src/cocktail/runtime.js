@@ -14,7 +14,15 @@ import {
   partMeasures,
   glassArt,
 } from "./library.js";
-import { assess, rank, compose, groups, groupFor, provides } from "./bar.js";
+import {
+  assess,
+  rank,
+  compose,
+  groups,
+  groupFor,
+  provides,
+  bottleSuggestions,
+} from "./bar.js";
 import { esc, icon, photoURL } from "./format.js";
 import { makeEditor } from "./editor.js";
 import { lookup, references } from "./lookup.js";
@@ -82,6 +90,15 @@ export function mount(root, service, collection) {
     matchMap = new Map(),
     stockGroup = "",
     manuallySelected = false;
+  let bottleId = "",
+    picks = null,
+    shelfPosition = null;
+  const selectedBottle = () =>
+    page === "bottle" && stock.find((i) => i.id === bottleId);
+  function refreshPicks() {
+    const item = selectedBottle();
+    picks = item ? bottleSuggestions(item, stock, all) : null;
+  }
   let signature = "",
     changes = 0;
   root.addEventListener("error", onPhotoError, { capture: true, signal });
@@ -96,17 +113,23 @@ export function mount(root, service, collection) {
         }),
       );
       if (page === "bar") barView();
+      if (item === selectedBottle()) intro();
     },
     signal,
   );
   const noteKey = (id) => "note." + id;
   const getRec = (id) =>
-    [...all, ...variations].find((r) => String(r.id) === String(id));
+    page === "bottle"
+      ? picks?.all.find((m) => String(m.rec.id) === String(id))?.rec
+      : [...all, ...variations].find((r) => String(r.id) === String(id));
   const active = () => stock.filter((i) => i.inStock);
   const plural = (n, one, many = one + "s") => n + " " + (n === 1 ? one : many);
-  const linkTo = (p) => (p === "explore" ? "#" : "#" + p);
+  const linkTo = (p) =>
+    p === "bottle" ? "#bottle/" + bottleId : p === "explore" ? "#" : "#" + p;
   const recordSlug = (r) =>
-    r.kind === "recipe" || r.kind === "mix" ? r.id : slug(r);
+    page === "bottle" || r.kind === "recipe" || r.kind === "mix"
+      ? r.id
+      : slug(r);
   const recipeHash = (r) =>
     (page === "explore" ? "#recipe" : linkTo(page)) + "/" + recordSlug(r);
   const bucketName = (r) =>
@@ -205,9 +228,12 @@ export function mount(root, service, collection) {
       : "";
   }
   function loadFilters() {
+    const recipes = picks
+      ? picks.all.map((m) => m.rec)
+      : [...all, ...variations];
     for (const [id, items] of [
-      ["base", [...all, ...variations].map((r) => r.base)],
-      ["flavor", [...all, ...variations].flatMap((r) => r.flavors)],
+      ["base", recipes.map((r) => r.base)],
+      ["flavor", recipes.flatMap((r) => r.flavors)],
     ]) {
       const el = $("#" + id),
         prev = el.value;
@@ -221,6 +247,7 @@ export function mount(root, service, collection) {
     all = [...originals, ...classics, ...personal];
     variations = compose(stock, all);
     ranked = rank(all, stock);
+    refreshPicks();
     matchMap = new Map(ranked.map((m) => [m.rec.id, m]));
     loadFilters();
     if (page === "ideas" && !manuallySelected) segment = bestSegment();
@@ -259,7 +286,7 @@ export function mount(root, service, collection) {
       updateData();
       render();
       if (!editor.open && hash.includes("/")) {
-        if (!current) route();
+        if (!current || (page === "bottle" && !getRec(current.id))) route();
         else if (dialog.open)
           $(".stock-detail", dialog).outerHTML = matchDetail(current);
       }
@@ -326,10 +353,14 @@ export function mount(root, service, collection) {
           if (prev && item.kind === "recipe") showRecipe(rec);
           else openRecipe(rec);
         } else {
-          if (prev) {
+          if (prev && page === "bottle" && !getRec(prev.id)) {
+            go(linkTo(page), true);
+            route(true);
+          } else if (prev) {
             render();
             $(".stock-detail", dialog).outerHTML = matchDetail(prev);
-          } else if (page !== "bar") navigate("bar");
+          } else if (page === "bottle") render();
+          else if (page !== "bar") navigate("bar");
           else {
             stockGroup = "";
             search.value = "";
@@ -351,6 +382,7 @@ export function mount(root, service, collection) {
           current = null;
           go(linkTo(page), true);
         }
+        if (page === "bottle" && record.id === bottleId) navigate("bar", true);
         render();
         say(kind === "recipe" ? "Cocktail deleted" : "Ingredient deleted");
       },
@@ -412,6 +444,16 @@ export function mount(root, service, collection) {
     if (e.target.closest(".serve")) openRecipe(featured[slide]);
   };
   $("#surprise").onclick = () => {
+    if (page === "bottle") {
+      if (!choices.length) return say("No cocktails in this selection.");
+      const options =
+        choices.length > 1
+          ? choices.filter((r) => r.id !== lastRandom)
+          : choices;
+      const pick = options[Math.floor(Math.random() * options.length)];
+      lastRandom = pick.id;
+      return openRecipe(pick);
+    }
     const pool = (choices.length > 2 ? choices : all).filter(
       (r) => r.id !== lastRandom && r.id !== featured[slide].id,
     );
@@ -445,6 +487,7 @@ export function mount(root, service, collection) {
     mine: "My recipes",
     ideas: "For you",
     bar: "My bar",
+    bottle: "Cocktails",
     favorites: "Favorites",
     ...libraryPages,
   };
@@ -475,8 +518,24 @@ export function mount(root, service, collection) {
 
   function intro() {
     const el = $("#pageIntro");
-    el.hidden = !["bar", "mine", "ideas"].includes(page);
+    el.hidden = !["bar", "mine", "ideas", "bottle"].includes(page);
     if (el.hidden) return;
+    if (page === "bottle") {
+      const item = selectedBottle();
+      el.className = "wrap bottle-heading";
+      el.innerHTML =
+        action("shelf", "My bar", "prev", "text-icon shelf-back") +
+        (item
+          ? `<div class="chosen-bottle">
+          ${thumbnail(item)}
+          <div><span class="eyebrow">Cocktails with</span>
+          <h1>${esc(item.label || item.name)}</h1>
+          <p>${esc(item.label ? item.name : item.category)} · ${item.inStock ? "In stock" : "Out of stock"}</p></div>
+          <button class="circle" data-item="${esc(item.id)}" aria-label="Edit ${esc(item.label || item.name)}">${icon("note")}</button>
+        </div>`
+          : `<h1>${ready ? "Bottle unavailable" : "Loading your bar…"}</h1>`);
+      return;
+    }
     const n = active().length;
     const details = {
       bar: [
@@ -558,10 +617,12 @@ export function mount(root, service, collection) {
           const guide = guideFor(item);
           const profile = profileFor(item, guide);
           return `<div class="stock-item ${item.inStock ? "" : "out"}">
-        <button data-item="${item.id}" aria-label="Edit ${esc(item.label || item.name)}">
+        <div class="stock-card"><button data-bottle="${esc(item.id)}" aria-label="Cocktails with ${esc(item.label || item.name)}">
           ${thumbnail(item, guide)}
-          <span><b>${esc(item.label || item.name)}</b><small>${esc(item.label ? item.name : item.category)}</small>${profile ? `<small class="stock-profile">${esc(profile)}</small>` : ""}</span>${icon("note")}
+          <span><b>${esc(item.label || item.name)}</b><small>${esc(item.label ? item.name : item.category)}</small>${profile ? `<small class="stock-profile">${esc(profile)}</small>` : ""}
+          <small class="bottle-link">Cocktails ${icon("next")}</small></span>
         </button>
+        <button data-item="${esc(item.id)}" aria-label="Edit ${esc(item.label || item.name)}">${icon("note")}</button></div>
         <button role="switch" aria-checked="${item.inStock}" data-stock="${item.id}" aria-label="${esc(item.label || item.name)} in stock"><span></span>${item.inStock ? "In stock" : "Out of stock"}</button>
       </div>`;
         })
@@ -575,9 +636,16 @@ export function mount(root, service, collection) {
     return m.have + " of " + m.total + " ingredients";
   }
   function tile(rec, index) {
-    const m = matchMap.get(rec.id);
-    const match =
-      rec.kind === "mix"
+    const m = picks
+      ? picks.all.find((row) => row.rec === rec)
+      : matchMap.get(rec.id);
+    const match = picks
+      ? m.ready
+        ? "Ready to mix"
+        : m.missing.length <= 2
+          ? "Missing " + m.missing.join(" + ")
+          : plural(m.missing.length, "ingredient") + " missing"
+      : rec.kind === "mix"
         ? "Based on " + rec.from
         : m?.ready
           ? "Ready to mix"
@@ -585,7 +653,7 @@ export function mount(root, service, collection) {
             ? statusText(m)
             : "";
     const classes =
-      rec.kind === "mix" ? "bar-mix" : m?.ready ? "available" : "";
+      !picks && rec.kind === "mix" ? "bar-mix" : m?.ready ? "available" : "";
     return `<article class="tile" data-page="${rec.id}" style="--tone:${rec.color}">
     <a class="tile-link" href="${recipeHash(rec)}" data-open="${rec.id}" aria-label="View ${esc(rec.name)} recipe">
       <div class="tile-image">${photo(rec, "", index < 4 ? "auto" : "low")}${rec.edition ? `<small class="edition">${esc(rec.edition)}</small>` : ""}</div>
@@ -609,7 +677,8 @@ export function mount(root, service, collection) {
       base = $("#base").value;
     const filter = !!(q || base || flavor);
     for (const link of $$("nav a")) {
-      if (link.id === page) link.setAttribute("aria-current", "page");
+      if (link.id === (page === "bottle" ? "bar" : page))
+        link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     }
     const inLibrary = Object.hasOwn(libraryPages, page);
@@ -712,6 +781,28 @@ export function mount(root, service, collection) {
       if (segment !== "all")
         source = classics.filter((r) => type(r) === segment);
       source = source.slice().sort((a, b) => a.name.localeCompare(b.name));
+    } else if (page === "bottle") {
+      if (!picks) {
+        choices = [];
+        $("#collection").hidden = true;
+        return;
+      }
+      const sections = [
+        ["all", "All", "All cocktails"],
+        ["ready", "Ready", "Ready to mix"],
+        ["near", "1–2 missing", "Almost ready"],
+        ["classics", "Classics", "Classics"],
+        ["mixes", "Variations", "Bar variations"],
+      ];
+      const selected = sections.find(([key]) => key === segment) || sections[0];
+      source = picks[selected[0]].map((m) => m.rec);
+      heading = selected[2];
+      if (picks.all.length) {
+        tabsArea.innerHTML = tabs(
+          sections.map(([key, label]) => [key, label, picks[key].length]),
+          segment,
+        );
+      }
     } else if (page === "ideas") {
       const readyRecipes = ranked.filter((m) => m.ready).map((m) => m.rec);
       const near = ranked
@@ -751,7 +842,7 @@ export function mount(root, service, collection) {
       heading = "Your cocktails";
     } else if (page === "favorites")
       source = all.filter((r) => favorites.has(r.id));
-    $(".toolbar").hidden = false;
+    $(".toolbar").hidden = !!picks && !picks.all.length;
     $("#results").hidden = false;
     const results = source.filter(
       (rec) =>
@@ -806,6 +897,26 @@ export function mount(root, service, collection) {
             "Create a cocktail or open any recipe and choose “Make a variation”.",
             action("explore", "Explore cocktails"),
           ];
+        if (picks) {
+          empty = picks.all.length
+            ? [
+                "mix",
+                {
+                  ready: "Nothing ready to mix",
+                  near: "No cocktails missing just one or two ingredients",
+                  classics: "No matching classics",
+                  mixes: "No matching variations",
+                }[segment],
+                "See all cocktails that use this ingredient.",
+                '<button class="primary" data-segment="all">Show all cocktails</button>',
+              ]
+            : [
+                "bottle",
+                "No matching cocktails yet",
+                "Check the ingredient name or start your own recipe with this bottle.",
+                action("bottle-recipe", "Create a cocktail", "plus"),
+              ];
+        }
         if (page === "ideas") {
           const alternative = bestSegment();
           const labels = {
@@ -923,6 +1034,13 @@ export function mount(root, service, collection) {
       manuallySelected = true;
       const top = $("#sections").getBoundingClientRect().top;
       render();
+      if (picks) {
+        const tab = $$("#sections [data-segment]").find(
+          (b) => b.dataset.segment === segment,
+        );
+        tab?.focus({ preventScroll: true });
+        tab?.scrollIntoView({ inline: "nearest", block: "nearest" });
+      }
       if (top < 0) $("#sections").scrollIntoView({ block: "start" });
     }
     if (d.group !== undefined) {
@@ -930,6 +1048,12 @@ export function mount(root, service, collection) {
       barView();
     }
     if (d.quick) await quick(d.quick, link);
+    if (d.bottle) {
+      go("#bottle/" + d.bottle);
+      route();
+      $(".shelf-back")?.focus({ preventScroll: true });
+      return;
+    }
     if (d.item)
       launch(
         "ingredient",
@@ -958,6 +1082,18 @@ export function mount(root, service, collection) {
       );
     }
     switch (d.action) {
+      case "shelf":
+        if (shelfPosition) history.back();
+        else navigate("bar", true);
+        break;
+      case "bottle-recipe": {
+        const item = selectedBottle();
+        if (item)
+          launch("recipe", {
+            ingredients: [[item.label || item.name, 1, "part"]],
+          });
+        break;
+      }
       case "wine":
       case "research":
         lookup(editor, service, launch, d.action, classics);
@@ -1070,18 +1206,29 @@ export function mount(root, service, collection) {
   }
 
   function matchDetail(rec) {
-    const m = assess(rec, stock);
+    const item = selectedBottle();
+    const m = assess(rec, stock, item);
     const haveLabels = m.rows.map((r) => r.item?.label).filter(Boolean);
+    const addMissing = (name) =>
+      item && m.rows.some((row) => row.selected && row.name === name)
+        ? `<button class="chip" data-item="${esc(item.id)}">${icon("note")}Restock ${esc(item.label || name)}</button>`
+        : `<button class="chip" data-add="${esc(name)}" aria-label="Add ${esc(name)} to my bar">${icon("plus")}${esc(name)}</button>`;
     return `<div class="stock-detail">
     <div class="match ${m.ready ? "available" : ""}">${icon(m.ready ? "check" : "bottle")}${m.ready ? "Ready to mix" : m.have + " of " + m.total + " in my bar"}</div>
     ${haveLabels.length ? `<p>Use ${esc([...new Set(haveLabels)].join(", "))}</p>` : ""}
-    ${m.missing.length ? `<p>Missing ingredients</p><div class="chips">${m.missing.map((name) => `<button class="chip" data-add="${esc(name)}" aria-label="Add ${esc(name)} to my bar">${icon("plus")}${esc(name)}</button>`).join("")}</div>` : ""}
+    ${m.missing.length ? `<p>Missing ingredients</p><div class="chips">${m.missing.map(addMissing).join("")}</div>` : ""}
     ${rec.garnish ? `<p>${m.garnishMissing.length ? "Optional garnish missing · " + esc(m.garnishMissing.join(", ")) : "Garnish in stock"}</p>` : ""}
   </div>`;
   }
   function showRecipe(rec) {
     current = rec;
     servings = 1;
+    const selected = selectedBottle();
+    const match = picks?.all.find((m) => m.rec.id === rec.id);
+    const ingredientName = (name, index) =>
+      match?.rows[index].selected && selected?.label && selected.label !== name
+        ? `${esc(name)}<small class="chosen-label">${esc(selected.label)}</small>`
+        : esc(name);
 
     dialog.style.setProperty("--tone", rec.color);
     dialog.innerHTML = `
@@ -1119,7 +1266,7 @@ export function mount(root, service, collection) {
             : ""
         }
         <ul class="ingredients">
-          ${rec.ingredients.map(([name]) => `<li><label><input type="checkbox"><span class="check">${icon("check")}</span><span class="ing-name">${esc(name)}</span><span class="qty"></span></label></li>`).join("")}
+          ${rec.ingredients.map(([name], i) => `<li><label><input type="checkbox"><span class="check">${icon("check")}</span><span class="ing-name">${ingredientName(name, i)}</span><span class="qty"></span></label></li>`).join("")}
         </ul>
         ${
           rec.ingredients.some(([, n, u]) => n && (!u || u === "part"))
@@ -1137,7 +1284,7 @@ export function mount(root, service, collection) {
         <h3>${rec.kind === "recipe" ? "Method" : "Suggested method"}</h3><p class="method">${esc(rec.method)}</p>
         ${references(rec.research, rec.attribution)}
         ${matchDetail(rec)}
-        ${connections(rec, getRec, variations)}
+        ${connections(rec, getRec, picks ? picks.mixes.filter((m) => m.ready).map((m) => m.rec) : variations)}
         <div class="bottom">
           <button id="copy" class="text-icon">${icon("copy")}Copy recipe</button>
           <button id="note" class="text-icon" ${rec.kind === "mix" ? "hidden" : ""} aria-expanded="false" aria-controls="noteBody">${icon("note")}My notes</button>
@@ -1223,18 +1370,45 @@ export function mount(root, service, collection) {
   }
   function route(force = false) {
     if (original.open) original.close();
-    const [p, name] = hash.slice(1).split("/");
+    const [p, key, drink] = hash.slice(1).split("/");
     const next = Object.hasOwn(titles, p) ? p : "explore";
-    if (next !== page || force === true) {
+    const nextBottle = next === "bottle" ? key || "" : "";
+    const name = next === "bottle" ? drink : key;
+    if (next !== page || nextBottle !== bottleId || force === true) {
+      if (page === "bar" && nextBottle) {
+        shelfPosition = {
+          group: stockGroup,
+          query: search.value,
+          top: shell.scrollTop,
+        };
+      }
+      const savedShelf = page === "bottle" && next === "bar" && shelfPosition;
+      const previousId = bottleId;
+      if (next !== "bottle") shelfPosition = null;
       page = next;
+      bottleId = nextBottle;
+      refreshPicks();
+      if (previousId || nextBottle) loadFilters();
       segment = page === "ideas" ? bestSegment() : "all";
       manuallySelected = false;
       dismissSearch();
       reset();
-      shell.scrollTop = 0;
+      if (savedShelf) {
+        stockGroup = savedShelf.group;
+        search.value = savedShelf.query;
+        if (search.value) $(".bar").classList.add("searching");
+        render();
+        $$("[data-bottle]")
+          .find((el) => el.dataset.bottle === previousId)
+          ?.focus({ preventScroll: true });
+      }
+      shell.scrollTop = savedShelf?.top || 0;
     }
     const rec =
-      name && [...all, ...variations].find((r) => recordSlug(r) === name);
+      name &&
+      (page === "bottle"
+        ? getRec(name)
+        : [...all, ...variations].find((r) => recordSlug(r) === name));
     if (rec) {
       showRecipe(rec);
       return;
