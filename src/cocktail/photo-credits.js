@@ -10,9 +10,9 @@ export const photoCredits = {
     paper: true,
   },
   "noilly-extra-dry": {
-    credit: "Virginia ABC",
+    credit: "Saras Star Liquor",
     source:
-      "https://www.abc.virginia.gov/products/cordials/noilly-prat-extra-dry-vermouth",
+      "https://starwine.com/shop/product/noilly-prat-extra-dry-vermouth/56f4791669702d7cba211e00",
     paper: true,
   },
   "artisan-planteur": {
