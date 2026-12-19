@@ -300,3 +300,54 @@ test("menu entries preserve their private photo and editable printed source acro
     "eq." + owner,
   );
 });
+
+test("photo recipes reload with their owner-scoped image and journal, including incomplete measures", async () => {
+  const { store, requests } = fixture();
+  const id = crypto.randomUUID(),
+    journal = {
+      origin: "From a book",
+      venue: "A bar",
+      date: "2026-12-18",
+      creator: "Alex",
+      price: "13€",
+      notes: "Tasting notes",
+      rating: 4,
+    };
+  const data = {
+    name: "夜",
+    base: "Gin",
+    flavors: ["Fresh"],
+    ingredients: [["ジン", null, "Not listed"]],
+    method: "",
+    scanSource: {
+      raw: "夜 · ジン",
+      language: "Japanese",
+      related: "",
+      uncertain: "",
+      labels: [["ジン", "Gin"]],
+    },
+    journal,
+  };
+  await store.change({
+    id,
+    kind: "recipe",
+    revision: 0,
+    data,
+    image: "data:image/jpeg;base64,/9j/AA==",
+  });
+  const [saved] = await store.list();
+  expect(saved.journal).toEqual(journal);
+  expect(saved.photo).toContain(owner);
+  const edited = await store.change({
+    id,
+    kind: "recipe",
+    revision: 1,
+    data: { ...saved, journal: { ...journal, notes: "New note" } },
+  });
+  expect(edited.photo).toBe(saved.photo);
+  expect(edited.scanSource).toEqual(data.scanSource);
+  expect((await store.list())[0].journal.notes).toBe("New note");
+  expect(requests.find((r) => r.kind === "PATCH").query.user_id).toBe(
+    "eq." + owner,
+  );
+});

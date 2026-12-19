@@ -194,7 +194,13 @@ for (const [canonical, ...variants] of [
   ["Gin", "ginebra"],
   ["Whiskey", "whisky"],
   ["Irish whiskey", "Irish whisky", "Jameson Irish whiskey"],
-  ["Peychaud’s bitters", "Peychauds", "Peychauds bitters", "Peychaud’s"],
+  [
+    "Peychaud’s bitters",
+    "Peychaud's bitter",
+    "Peychauds",
+    "Peychauds bitters",
+    "Peychaud’s",
+  ],
   ["Yellow Chartreuse", "chartreuse jaune", "chartreuse yellow"],
   ["Green Chartreuse", "chartreuse verte", "chartreuse green"],
   ["Fernet", "fernet branca"],
@@ -369,6 +375,8 @@ const brands = [
   ["Martini Rosso", "Sweet vermouth"],
   ["Martini Extra Dry", "Dry vermouth"],
   ["Carpano Antica", "Sweet vermouth"],
+  ["Antica Formula", "Sweet vermouth"],
+  ["H by Hine", "Cognac"],
   ["Dolin Rouge", "Sweet vermouth"],
   ["Dolin Dry", "Dry vermouth"],
   ["St-Germain", "Elderflower liqueur", "st germain"],
@@ -598,16 +606,34 @@ function matchesBottle(bottle, name, stock) {
 }
 export function assess(rec, stock, bottle) {
   const rows = rec.ingredients.map(([name]) => {
+    // Keep the verbatim line on screen. A translated mixing name may also
+    // match a generic ingredient, but never silently relax a brand requirement.
+    const alias = rec.scanSource?.labels.find(([label]) => label === name)?.[1];
+    const required = brandMatch(clean(name));
+    const role = alias && !required ? alias : name;
+    const originalBrand = (item) =>
+      required &&
+      required.terms.some((term) =>
+        contains(clean(item.label || item.name), term),
+      );
+    const supports = (item) =>
+      matchesBottle(item, name, stock) ||
+      (!!rec.scanSource &&
+        ((role !== name && matchesBottle(item, role, stock)) ||
+          !!originalBrand(item)));
     const optional =
       ignore.has(ingredientKey(name)) ||
       (rec.id === 3 && name === "Pasteurized egg yolk");
-    const selected =
-      !!bottle && !optional && matchesBottle(bottle, name, stock);
+    const selected = !!bottle && !optional && supports(bottle);
     const item = selected
       ? bottle.inStock
         ? bottle
         : undefined
-      : stock.find((item) => provides(item, name));
+      : stock.find(
+          (item) =>
+            item.inStock &&
+            (rec.scanSource ? supports(item) : provides(item, name)),
+        );
     return { name, item, optional, selected };
   });
   const needed = rows.filter((r) => !r.optional);
@@ -621,13 +647,17 @@ export function assess(rec, stock, bottle) {
         .split(/\s+or\s+/i)
         .some((part) => stock.some((i) => provides(i, part))),
   );
+  const incomplete =
+    !!rec.scanSource &&
+    (!rec.method || rec.ingredients.some((i) => i[2] === "Not listed"));
   return {
     rec,
+    incomplete,
     rows,
     missing,
     total: needed.length,
     have: needed.length - missing.length,
-    ready: needed.length > 0 && !missing.length,
+    ready: !incomplete && needed.length > 0 && !missing.length,
     garnishMissing,
   };
 }

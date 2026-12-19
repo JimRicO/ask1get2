@@ -68,7 +68,8 @@ export default function Cocktail() {
           ...store,
           clean: async (imageUrl) =>
             (await clean({ data: { imageUrl } })).processedImage,
-          scan: (photo) => scan({ data: { photo } }),
+          scan: (photo, mode = "auto", locale = navigator.language) =>
+            scan({ data: { photo, mode, locale } }),
           webPolicy: () => getSommelierPrefs().research,
           autoResearch: () => shouldResearch(getSommelierPrefs()),
           autoPhotos: () => getSommelierPrefs().research !== "off",

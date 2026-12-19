@@ -34,6 +34,8 @@ import { esc, icon, photoURL } from "./format.js";
 import { makeEditor } from "./editor.js";
 import { published } from "./published.js";
 import { openMenu } from "./menu-editor.js";
+import { journalInfo } from "./journal.js";
+import { photoDraft, photoInfo } from "./photo-draft.js";
 import { menuInfo } from "./menu.js";
 import { pairDialog, foodMarkup } from "./pairings.js";
 import { discovery } from "./discovery.js";
@@ -345,8 +347,26 @@ export function mount(root, service, collection) {
     updateData();
     return entry;
   }
-  function menuScan(food = false, reference) {
+  function onReading(result, photo, journal) {
+    if (result.kind === "menu")
+      return menuScan(false, undefined, { result, photo });
+    if (result.kind === "bottle")
+      return launch("ingredient", {
+        name: result.name,
+        label: result.label,
+        category: result.category,
+        photo,
+        newPhoto: true,
+      });
+    const draft = photoDraft(result, photo);
+    if (journal) draft.journal = { ...draft.journal, ...journal };
+    launch("recipe", draft);
+  }
+  function menuScan(food = false, reference, initial) {
     openMenu(editor, {
+      service,
+      onReading,
+      initial,
       food,
       reference,
       existing: personal,
@@ -373,6 +393,7 @@ export function mount(root, service, collection) {
   function launch(kind, item = {}, scan = false) {
     const prev = current;
     edit({
+      onReading,
       kind,
       item,
       scan,
@@ -534,7 +555,7 @@ export function mount(root, service, collection) {
   }
   const pickBar = () =>
     action("ingredient", "Add ingredient", "plus", "secondary");
-  const scanButton = () => action("scan", "Scan bottle", "camera");
+  const scanButton = () => action("scan", "Scan a photo", "camera");
   const create = () => action("create", "Create cocktail", "plus");
   const availableCount = () => ranked.filter((m) => m.ready).length;
   const bestSegment = () =>
@@ -595,7 +616,8 @@ export function mount(root, service, collection) {
       ],
       mine: [
         "Your cocktails, remixes and saved menus.",
-        create() +
+        scanButton() +
+          action("create", "Create cocktail", "plus", "secondary") +
           action("research", "Find a recipe", "search", "secondary") +
           action("menu", "Scan menu", "camera", "secondary"),
       ],
@@ -680,19 +702,21 @@ export function mount(root, service, collection) {
     const m = picks
       ? picks.all.find((row) => row.rec === rec)
       : matchMap.get(rec.id);
-    const match = picks
-      ? m.ready
-        ? "Ready to mix"
-        : m.missing.length <= 2
-          ? "Missing " + m.missing.join(" + ")
-          : plural(m.missing.length, "ingredient") + " missing"
-      : rec.kind === "mix"
-        ? "Based on " + rec.from
-        : m?.ready
+    const match = m?.incomplete
+      ? "Recipe incomplete"
+      : picks
+        ? m.ready
           ? "Ready to mix"
-          : m && (page === "ideas" || m.missing.length === 1)
-            ? statusText(m)
-            : "";
+          : m.missing.length <= 2
+            ? "Missing " + m.missing.join(" + ")
+            : plural(m.missing.length, "ingredient") + " missing"
+        : rec.kind === "mix"
+          ? "Based on " + rec.from
+          : m?.ready
+            ? "Ready to mix"
+            : m && (page === "ideas" || m.missing.length === 1)
+              ? statusText(m)
+              : "";
     const classes =
       !picks && rec.kind === "mix" ? "bar-mix" : m?.ready ? "available" : "";
     return `<article class="tile" data-page="${rec.id}" style="--tone:${rec.color}">
@@ -1280,6 +1304,7 @@ export function mount(root, service, collection) {
     return `<div class="stock-detail">
     <div class="match ${m.ready ? "available" : ""}">${icon(m.ready ? "check" : "bottle")}${m.ready ? "Ready to mix" : m.have + " of " + m.total + " in my bar"}</div>
     ${haveLabels.length ? `<p>Use ${esc([...new Set(haveLabels)].join(", "))}</p>` : ""}
+    ${m.incomplete ? "<p>Some measures or instructions are missing.</p>" : ""}
     ${m.missing.length ? `<p>Missing ingredients</p><div class="chips">${m.missing.map(addMissing).join("")}</div>` : ""}
     ${rec.garnish ? `<p>${m.garnishMissing.length ? "Optional garnish missing · " + esc(m.garnishMissing.join(", ")) : "Garnish in stock"}</p>` : ""}
   </div>`;
@@ -1288,6 +1313,7 @@ export function mount(root, service, collection) {
     current = rec;
     servings = 1;
     const guidance = guidanceCard(rec, originals);
+    const hasPhotoSource = (rec.menuOnly || rec.scanSource) && rec.photo;
     const source =
       rec.inspiredBy &&
       all.find((r) => String(r.id) === rec.inspiredBy.id && r.id !== rec.id);
@@ -1315,7 +1341,7 @@ export function mount(root, service, collection) {
       </div>
       <div class="recipe-art">
         ${photo(rec, rec.name)}
-        ${rec.menuOnly && rec.photo ? `<button class="view-card text-icon menu-photo-link">${icon("camera")}View menu</button>` : ""}
+        ${hasPhotoSource ? `<button class="view-card text-icon menu-photo-link">${icon("camera")}${rec.menuOnly ? "View menu" : "View photo"}</button>` : ""}
         ${!rec.kind ? `<button class="view-card text-icon">${icon("card")}Original card</button>` : ""}
       </div>
       <div class="detail">
@@ -1323,7 +1349,9 @@ export function mount(root, service, collection) {
           <h2 id="recipeTitle">${esc(rec.name)}</h2>
           ${credit}
           ${menuInfo(rec.menu, !rec.menuOnly)}
-          ${rec.description ? `<p class="recipe-description">${esc(rec.description)}</p>` : ""}
+          ${rec.description ? `<p class="recipe-description" dir="auto">${esc(rec.description)}</p>` : ""}
+          ${photoInfo(rec.scanSource)}
+          ${journalInfo(rec.journal)}
           ${rec.kind === "published" ? action("add-published", "Add to my recipes", "plus", "text-icon recipe-edit") : rec.kind === "recipe" ? action("edit", rec.menuOnly ? "Edit menu entry" : "Edit cocktail", "note", "text-icon recipe-edit") : rec.kind === "mix" ? action("save-mix", "Save to my recipes", "plus", "text-icon recipe-edit") : ""}
         </div>
         ${rec.menuOnly ? `<div class="menu-follow"><p class="helper">Find a published recipe or build your own version from this listing. Both save separately.</p>${action("find-menu", "Find a recipe", "search")}</div>` : ""}
@@ -1360,7 +1388,7 @@ export function mount(root, service, collection) {
           ${rec.garnish ? `<div><b>Garnish</b><span>${esc(rec.garnish)}</span></div>` : ""}
           ${rec.glass ? `<div><b>Glass</b><span>${esc(rec.glass)}</span></div>` : ""}
         </div>
-        ${rec.menuOnly ? "" : `<h3>${rec.kind === "recipe" ? "Method" : "Suggested method"}</h3><p class="method">${esc(rec.method)}</p>`}
+        ${rec.menuOnly ? "" : `<h3>${rec.kind === "recipe" ? "Method" : "Suggested method"}</h3><p class="method" dir="auto">${esc(rec.method || "Not listed on the original.")}</p>`}
         ${references(rec.research, rec.attribution)}
         ${rec.menuOnly ? "" : matchDetail(rec) + foodMarkup(rec)}
         ${connections(rec, getRec, picks ? picks.mixes.filter((m) => m.ready).map((m) => m.rec) : variations)}
@@ -1398,6 +1426,8 @@ export function mount(root, service, collection) {
         } else openRecipe(source);
       };
     $("#notes").value = read(noteKey(rec.id), "");
+    const privateNotes = rec.kind === "recipe" && !$("#notes").value;
+    if (privateNotes) $("#note").removeAttribute("aria-controls");
     $("#notes").oninput = (e) => {
       const ok = write(noteKey(rec.id), e.target.value);
       $("#noteStatus").textContent = ok
@@ -1405,6 +1435,11 @@ export function mount(root, service, collection) {
         : "Saved for this session only";
     };
     $("#note").onclick = () => {
+      if (privateNotes) {
+        if (rec.menuOnly) menuScan(false, { ...rec, focusJournal: true });
+        else launch("recipe", { ...rec, focusJournal: true });
+        return;
+      }
       const panel = $("#noteBody");
       panel.hidden = !panel.hidden;
       $("#note").setAttribute("aria-expanded", String(!panel.hidden));
@@ -1413,11 +1448,11 @@ export function mount(root, service, collection) {
         panel.scrollIntoView({ block: "nearest" });
       }
     };
-    if (rec.menuOnly && rec.photo)
+    if (hasPhotoSource)
       $(".menu-photo-link").onclick = () => {
         const image = $("img", original);
         image.src = rec.photo;
-        image.alt = "Menu · " + rec.name;
+        image.alt = "Original photo · " + rec.name;
         original.showModal();
       };
     if (!rec.kind)

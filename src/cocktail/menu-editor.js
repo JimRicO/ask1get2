@@ -1,5 +1,7 @@
 import { esc, icon } from "./format.js";
 import { bindPhotoInput, preparePhoto } from "./photos.js";
+import { readPhoto, scanControls } from "./photo-draft.js";
+import { journalFields, journalValue } from "./journal.js";
 import { readLines, menuRecord, menuKey, localDate } from "./menu.js";
 
 function field(name, label, value = "", max = 180, type = "text") {
@@ -7,7 +9,18 @@ function field(name, label, value = "", max = 180, type = "text") {
 }
 export function openMenu(
   editor,
-  { food = false, reference, existing = [], commit, finish, onDishes, signal },
+  {
+    food = false,
+    reference,
+    existing = [],
+    commit,
+    finish,
+    onDishes,
+    signal,
+    service,
+    onReading,
+    initial,
+  },
 ) {
   const original = reference?.menu;
   const taken = new Set(
@@ -36,7 +49,8 @@ export function openMenu(
         : `<section class="menu-capture">
        <input type="file" accept="image/*" capture="environment" hidden id="capture"><input id="upload" type="file" accept="image/*" hidden>
        <div class="tool-row"><button type="button" class="secondary" id="menu-camera">${icon("camera")}Scan page</button><button type="button" class="text-icon" id="menu-photo">Choose photo</button></div>
-       <p class="helper">Scan one page or column at a time. Text is read on this device. Check names, prices and line breaks.</p>
+       <p class="helper">Scan one page or column at a time. Check names, prices and line breaks.</p>
+       ${scanControls()}
        <img id="menu-preview" alt="Menu page" hidden>
        <div role="status" class="scan-status"></div>
      </section>
@@ -111,6 +125,7 @@ export function openMenu(
     el.innerHTML = `<label class="check-row" ${reference ? "hidden" : ""}><input type="checkbox" aria-label="Select ${label} ${rows.children.length + 1}" ${checked ? "checked" : ""}> ${food ? "Pair this dish" : "Save this cocktail"}</label>
       <div class="menu-name">${field("title", food ? "Dish" : "Cocktail", item.title, food ? 400 : 100)}${field("price", "Price", item.price, 45)}</div>
       <label class="field">Ingredients and description<textarea name="listing" rows="2" maxlength="2000">${esc(item.listing)}</textarea></label>
+      ${food ? "" : journalFields(reference?.journal, true, reference?.focusJournal)}
       <small class="row-status" role="status"></small>`;
     rows.append(el);
     refresh();
@@ -136,6 +151,40 @@ export function openMenu(
         ? ""
         : "Paste the menu text or add a " + label + " manually.",
     );
+  }
+  function showMenu(result, jpeg) {
+    const status = find(".scan-status");
+    const preview = find("#menu-preview");
+    photo = preview.src = jpeg;
+    preview.hidden = false;
+    if (!food) {
+      find("#keep-photo").hidden = false;
+      if (!form.elements.venue.value)
+        form.elements.venue.value = result.venue || "";
+      if (!form.elements.location.value)
+        form.elements.location.value = result.location || "";
+    }
+    const items = result.rows.map((item) => ({
+      ...item,
+      listing: [
+        ...new Set([item.listing, item.translation].filter(Boolean)),
+      ].join(" · "),
+    }));
+    form.elements.raw.value = reviewed =
+      result.text ||
+      items
+        .map((i) => [i.title, i.listing, i.price].filter(Boolean).join(" | "))
+        .join("\n");
+    rows.replaceChildren();
+    items.forEach((i) => append(i));
+    refresh();
+    status.textContent =
+      "Review the transcription and select the entries below. " +
+      (result.uncertain || "");
+    if (!items.length)
+      message(
+        "No text detected. Try a closer photo, paste text or add a line.",
+      );
   }
   if (reference) {
     append(original, true);
@@ -206,17 +255,20 @@ export function openMenu(
         preview.src = photo = jpeg;
         preview.hidden = false;
         if (!food) find("#keep-photo").hidden = false;
-        status.textContent = "Opening the on-device reader…";
-        const { readMenu } = await import("./reader.js");
+        const result = await readPhoto(
+          { jpeg, canvas },
+          {
+            service,
+            mode: food ? "food" : "menu",
+            signal: owner.signal,
+            localOnly: form.elements.localOnly.checked,
+            progress: (text) => {
+              if (active() && id === scanId) status.textContent = text;
+            },
+          },
+        );
         if (!active() || id !== scanId) return;
-        const result = await readMenu(canvas, owner.signal, (p) => {
-          if (active() && id === scanId)
-            status.textContent = "Reading menu · " + p + "%";
-        });
-        if (!active() || id !== scanId) return;
-        const text = result.text.trim();
-        if (!text)
-          throw Error("No text detected. Try a closer crop or type the menu.");
+        if (!result) throw Error("No text detected. Try a closer crop.");
         if (
           form.elements.raw.value ||
           rows.children.length ||
@@ -227,12 +279,22 @@ export function openMenu(
             "You edited the text while scanning. Your changes were kept.";
           return;
         }
-        form.elements.raw.value = text;
-        status.textContent =
-          result.confidence < 72
-            ? "Some text was unclear. Check the transcription."
-            : "Review the transcription and select the entries below.";
-        review();
+        if (result.kind !== "menu" && !food) {
+          const journal = {
+            venue: form.elements.venue.value || result.venue,
+            location: form.elements.location.value || result.location,
+            date: form.elements.date.value,
+            link: form.elements.link.value,
+          };
+          owner.abort();
+          onReading(
+            result,
+            form.elements.photo.checked ? jpeg : undefined,
+            journal,
+          );
+          return;
+        }
+        showMenu(result, jpeg);
       } catch (error) {
         if (active() && id === scanId)
           status.textContent =
@@ -242,6 +304,7 @@ export function openMenu(
     };
     bindPhotoInput(find("#menu-camera"), find("#capture"), receive);
     bindPhotoInput(find("#menu-photo"), find("#upload"), receive);
+    if (initial) showMenu(initial.result, initial.photo);
   }
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -281,6 +344,8 @@ export function openMenu(
           location: value("location"),
           url: url || undefined,
         });
+        const journal = journalValue(el);
+        if (journal) data.journal = journal;
         const key = menuKey(data.menu);
         if (ids.has(key)) throw Error("duplicate");
         ids.add(key);
@@ -336,4 +401,5 @@ export function openMenu(
   };
   if (!editor.open) editor.showModal();
   editor.scrollTop = 0;
+  if (reference?.focusJournal) find('[name="journal-notes"]').focus();
 }

@@ -2,7 +2,11 @@ import type { cocktailStore } from "./store";
 type Storage = ReturnType<typeof cocktailStore>;
 type Services = Storage & {
   clean: (imageUrl: string) => Promise<string>;
-  scan: (photo: string) => Promise<unknown>;
+  scan: (
+    photo: string,
+    mode?: "auto" | "food" | "menu" | "bottle",
+    locale?: string,
+  ) => Promise<unknown>;
   research: (
     kind: "ingredient" | "recipe",
     query: string,

@@ -188,7 +188,7 @@ export function drinksFor(dish, recipes, stock, onlyReady = false) {
   for (const rec of recipes) {
     if (rec.menuOnly || !rec.ingredients.length) continue;
     const m = assess(rec, stock);
-    if (onlyReady && !m.ready) continue;
+    if (m.incomplete || (onlyReady && !m.ready)) continue;
     const notes = tasteOf(rec);
     const fits = keys
       .map((c) => fit(notes, c))

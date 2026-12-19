@@ -90,7 +90,30 @@ export const menuSource = z.object({
   listing: z.string().trim().max(2000),
   url: source.optional(),
 });
+export const journalData = z.object({
+  venue: z.string().trim().max(180).optional(),
+  location: z.string().trim().max(180).optional(),
+  creator: z.string().trim().max(180).optional(),
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  price: z.string().trim().max(45).optional(),
+  origin: z.string().trim().max(250).optional(),
+  link: source.optional(),
+  notes: z.string().trim().max(3000).optional(),
+  rating: z.number().int().min(1).max(5).optional(),
+});
+export const photoSource = z.object({
+  raw: z.string().trim().min(1).max(12000),
+  language: z.string().trim().max(120),
+  uncertain: z.string().trim().max(800),
+  related: short,
+  labels: z.array(z.tuple([name, short])).max(30),
+  reconstruction: z.string().trim().max(500).optional(),
+});
 export const recipeData = z.object({
+  journal: journalData.optional(),
   menu: menuSource.optional(),
   name,
   base: name,
@@ -105,6 +128,7 @@ export const recipeData = z.object({
 });
 // A menu listing can have no published measures or instructions.
 export const menuCard = z.object({
+  journal: journalData.optional(),
   menuOnly: z.literal(true),
   menu: menuSource,
   name,
@@ -116,7 +140,23 @@ export const menuCard = z.object({
   glass: z.literal(""),
   garnish: z.literal(""),
 });
-export const storedRecipe = z.union([menuCard, recipeData]);
+// Incomplete scanned cards can be preserved faithfully without making all
+// other recipes accept missing instructions or arbitrary null measures.
+export const photoRecipe = recipeData.extend({
+  scanSource: photoSource,
+  method: z.string().trim().max(3000),
+  ingredients: z
+    .array(
+      z.union([ingredient, z.tuple([name, z.null(), z.literal("Not listed")])]),
+    )
+    .min(1)
+    .max(30),
+});
+export const storedRecipe = z.union([
+  menuCard,
+  photoRecipe,
+  recipeData.extend({ scanSource: z.never().optional() }),
+]);
 export const ingredientData = scanResult.extend({
   inStock: z.boolean(),
   research: ingredientResearch.optional(),
@@ -130,7 +170,7 @@ export const ingredientData = scanResult.extend({
     .catch(undefined),
 });
 export const searchedRecipe = recipeData
-  .omit({ inspiredBy: true, menu: true })
+  .omit({ inspiredBy: true, menu: true, journal: true })
   .extend({ research: evidence });
 export function parseResult(text?: string) {
   if (!text) return null;

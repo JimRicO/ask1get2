@@ -37,6 +37,7 @@ export function remixDraft(recipe) {
   const variation = recipe.kind === "mix";
   return {
     ...(recipe.menu ? { menu: recipe.menu } : {}),
+    ...(recipe.scanSource ? { scanSource: { ...recipe.scanSource } } : {}),
     name: recipe.name.slice(0, 100 - suffix.length).trimEnd() + suffix,
     base: recipe.base,
     flavors: [...recipe.flavors],
@@ -81,6 +82,11 @@ export function matches(recipe, query) {
       recipe.menu?.location,
       recipe.menu?.title,
       recipe.menu?.listing,
+      recipe.journal?.venue,
+      recipe.journal?.location,
+      recipe.journal?.creator,
+      recipe.journal?.origin,
+      ...(recipe.scanSource?.labels.map(([, key]) => key) || []),
     ].join(" "),
   );
   const q = normalize(query);

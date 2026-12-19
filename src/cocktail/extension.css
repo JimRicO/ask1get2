@@ -1612,3 +1612,154 @@
     font-size: 0.93rem;
   }
 }
+
+/* Reviewed photo imports and the owner's journal */
+.bottle-fields {
+  display: grid;
+  gap: 1.1rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+.read-mode {
+  margin-top: 0.8rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
+}
+.read-mode .check-row {
+  margin-top: 0.55rem;
+  font-size: 0.84rem;
+  color: var(--sub);
+}
+.read-mode .check-row input {
+  flex-shrink: 0;
+}
+:where(.scan-review, .scan-summary, .journal-fields, .journal-info) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.scan-summary,
+.journal-info {
+  padding: 0.95rem 1rem;
+  background: #ffffff04;
+  border: 1px solid #ffffff20;
+  border-radius: 0.9rem;
+}
+.detail-head :is(.scan-summary, .journal-info) {
+  margin-top: 1rem;
+}
+:is(.scan-summary, .journal-info) .eyebrow {
+  color: var(--accent);
+  font-size: 0.72rem;
+}
+:is(.scan-summary, .journal-info, .proposal, .bar-check) p {
+  margin: 0.4rem 0 0;
+  font-size: 0.92rem;
+  color: #ddd8d4;
+  white-space: pre-line;
+}
+.scan-summary .doubt {
+  color: #f0c583;
+}
+.scan-summary .reconstruction {
+  color: #d6c4a9;
+}
+.scan-summary details p {
+  max-height: 17rem;
+  overflow: auto;
+}
+.journal-info .personal-note {
+  padding-top: 0.5rem;
+  margin-top: 0.7rem;
+  border-top: 1px solid var(--line);
+  font-size: 1rem;
+  color: var(--paper);
+}
+.journal-info a,
+.proposal a {
+  color: var(--accent);
+  display: block;
+  margin-top: 0.6rem;
+  width: fit-content;
+}
+:is(.scan-summary, .scan-review) summary {
+  font-weight: bold;
+  color: var(--paper);
+  cursor: pointer;
+  padding: 0.6rem 0 0.2rem;
+}
+.scan-review .bar-check {
+  font-size: 0.92rem;
+  margin: 0.5rem 0;
+}
+.proposal:not(:empty) {
+  padding: 0.8rem 1rem;
+  background: #ffffff05;
+  border-radius: 0.6rem;
+}
+.proposal button {
+  margin-top: 0.8rem;
+}
+.journal-fields {
+  border-top: 1px solid #ffffff25;
+  border-bottom: 1px solid #ffffff25;
+}
+.journal-fields[open] {
+  padding-bottom: 1.1rem;
+}
+.journal-fields > summary {
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 3.5rem;
+  font-size: 1rem;
+  font-weight: bold;
+}
+.journal-fields > summary::-webkit-details-marker {
+  display: none;
+}
+.journal-fields summary .icon:first-child {
+  color: var(--accent);
+}
+.journal-fields summary .icon:last-child {
+  margin-left: auto;
+}
+.journal-fields[open] summary .icon:last-child {
+  transform: rotate(180deg);
+}
+.journal-fields > :is(.fields, .field) {
+  margin-top: 0.8rem;
+}
+#entry-form .journal-fields textarea {
+  min-height: 6.8rem;
+}
+#entry-form:has(.scan-summary) textarea[name="description"] {
+  min-height: 6.5rem;
+  field-sizing: content;
+  max-height: 12rem;
+}
+#entry-form .upload-options {
+  flex-wrap: wrap;
+  row-gap: 0.4rem;
+}
+#entry-form:has(.scan-summary) .amount:disabled {
+  opacity: 0.5;
+}
+.scan-lines {
+  font-size: 0.98rem;
+  color: var(--paper);
+  margin: 0.45rem 0;
+}
+.scan-review .eyebrow {
+  color: var(--accent);
+  font-size: 0.73rem;
+}
+@media (max-width: 520px) {
+  #entry-form:has(.scan-summary) #normal-actions .primary {
+    padding-inline: 1rem;
+  }
+  .journal-fields > summary {
+    font-size: 0.94rem;
+  }
+}

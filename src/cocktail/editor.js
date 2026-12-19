@@ -8,6 +8,14 @@ import {
   recognize,
 } from "./bar.js";
 import { normalize } from "./recipes.js";
+import { journalFields, journalValue } from "./journal.js";
+import {
+  readPhoto,
+  scanControls,
+  photoInfo,
+  reviewMarkup,
+  setupReview,
+} from "./photo-draft.js";
 import { menuInfo } from "./menu.js";
 import { references } from "./lookup.js";
 import { bindPhotoInput, preparePhoto, cleanedThumbnail } from "./photos.js";
@@ -38,16 +46,19 @@ export function makeEditor(root, service) {
   <div class="preview" ${item.photo ? "" : "hidden"}><img alt="Selected photo" ${item.photo ? `src="${photoURL(item)}"` : ""}><button type="button" class="circle" id="remove-photo" aria-label="Remove photo">${icon("close")}</button></div>
   ${recipe ? "" : `<div id="ingredient-guide">${guidePanel(item)}</div>`}
   <div class="upload-options">
-    <button type="button" class="secondary camera-btn" id="camera">${icon("camera")}${recipe ? "Take photo" : "Scan label"}</button>
+    <button type="button" class="secondary camera-btn" id="camera">${icon("camera")}${recipe ? "Take photo" : "Scan photo"}</button>
     <button type="button" class="text-icon" id="browse">Choose photo</button>
     <input type="file" hidden accept="image/*" capture="environment" id="capture">
     <input type="file" hidden accept="image/*" id="upload">
   </div>
-  <p id="read-status" role="status">${recipe ? "Optional photo of your finished cocktail." : "Scan one label with Wine Cellar AI. Check the result before saving."}</p>
+  <p id="read-status" role="status">${recipe && (item.id || item.ingredients) ? (item.scanSource ? "Original photo · remove to save just the text." : "Optional photo of your finished cocktail.") : "Photograph a recipe, cocktail menu or bottle. Review the details before saving."}</p>
+  ${(recipe && (item.id || item.ingredients)) || (!recipe && item.id) ? "" : scanControls()}
 </section>`;
 
   function ingredientFields(item, scan) {
     return `${addPhoto(false, item)}
+    ${scan ? '<button type="button" id="manual-bottle" class="text-icon">Enter a bottle manually</button>' : ""}
+    <div class="bottle-fields" ${scan ? "hidden" : ""}>
     <div class="fields">
       ${input("name", "Ingredient", item.name, "Gin, lime, lavender syrup…", 'list="names" autocomplete="off" required')}
       <label class="field">Category<select id="category" name="category">${list(Object.keys(groups), item.category || "Other")}</select></label>
@@ -60,15 +71,19 @@ export function makeEditor(root, service) {
       <div id="research-info" role="status">${references(item.research)}</div>
     </div>
     <label class="check-row"><input type="checkbox" name="inStock" ${item.inStock === false ? "" : "checked"}> In stock</label>
-    <p class="helper">Only items in stock count toward suggestions.</p>`;
+    <p class="helper">Only items in stock count toward suggestions.</p></div>`;
   }
 
-  function ingredientRow([name = "", qty = 1, unit = "part"] = []) {
-    const optional = unit.startsWith("To ") || unit === "For foam";
+  function ingredientRow(
+    [name = "", qty = 1, unit = "part"] = [],
+    scanned = false,
+  ) {
+    const optional =
+      unit.startsWith("To ") || unit === "For foam" || unit === "Not listed";
     return `<div class="ingredient-line">
     <input list="names" autocomplete="off" class="ing" placeholder="Ingredient" value="${esc(name)}" maxlength="100" aria-label="Ingredient name" required>
     <input class="amount" type="number" min="0.0001" max="10000" step="0.0001" inputmode="decimal" value="${qty ?? ""}" placeholder="Qty" aria-label="Amount" ${optional ? "disabled" : "required"}>
-    <select class="unit" aria-label="Unit">${list(units, unit)}</select>
+    <select class="unit" aria-label="Unit">${list(scanned ? [...units, "Not listed"] : units, unit)}</select>
     <button type="button" class="plain-icon" aria-label="Remove ingredient">${icon("close")}</button>
   </div>`;
   }
@@ -81,6 +96,7 @@ export function makeEditor(root, service) {
     ${menuInfo(item.menu, true)}
     ${input("name", "Cocktail name", item.name, "Give your cocktail a name", "required")}
     ${item.research ? `<div class="draft-source"><p class="helper">Check the measures and method before saving.</p>${references(item.research)}</div>` : ""}
+    ${item.scanSource ? `<label class="field">Description<textarea name="description" dir="auto" maxlength="500">${esc(item.description)}</textarea></label>${journalFields(item.journal)}${photoInfo(item.scanSource)}${reviewMarkup(item)}` : ""}
     ${addPhoto(true, item)}
     <div class="fields">
       ${input("baseName", "Base", item.base, "First ingredient", 'list="bases"')}
@@ -92,7 +108,7 @@ export function makeEditor(root, service) {
       <h3>Ingredients</h3><p class="helper">For one serving. Use decimals for fractions, like 0.5 for ½.</p>
       ${available.length ? `<div class="from-bar"><span>From my bar</span>${available.map((n) => `<button type="button" class="chip" data-select="${esc(n)}">${icon("plus")}${esc(n)}</button>`).join("")}</div>` : ""}
       <datalist id="names">${list([...new Set([...available, ...options])])}</datalist>
-      <div id="lines">${(item.ingredients || [[]]).map(ingredientRow).join("")}</div>
+      <div id="lines">${(item.ingredients || [[]]).map((row) => ingredientRow(row, !!item.scanSource)).join("")}</div>
       <button type="button" class="text-icon" id="add-line">${icon("plus")}Add ingredient</button>
     </div>
     <div class="fields">
@@ -101,11 +117,11 @@ export function makeEditor(root, service) {
       ${input("glass", "Glass " + note("Optional"), item.glass, "Coupe", 'list="glasses"')}
       <datalist id="glasses">${list(["Coupe", "Wine glass", "Rocks glass", "Martini glass", "Highball glass", "Flute", "Goblet", "Copper mug"])}</datalist>
     </div>
-    <label class="field">Method<textarea name="method" maxlength="3000" placeholder="How do you make it?" required>${esc(item.method)}</textarea></label>
-    <label class="field">Description ${note("Optional")}<textarea name="description" maxlength="500" placeholder="What makes this drink special?">${esc(item.description)}</textarea></label>`;
+    <label class="field">Method<textarea name="method" maxlength="3000" placeholder="How do you make it?" ${item.scanSource ? "" : "required"}>${esc(item.method)}</textarea></label>
+    ${item.scanSource ? "" : `<label class="field">Description ${note("Optional")}<textarea name="description" maxlength="500" placeholder="What makes this drink special?">${esc(item.description)}</textarea></label>${journalFields(item.journal)}`}`;
   }
 
-  function setupRows() {
+  function setupRows(scanned) {
     const lines = find("#lines");
     const refresh = () => {
       find("#add-line").disabled = lines.children.length >= 30;
@@ -122,7 +138,7 @@ export function makeEditor(root, service) {
         return;
       }
       if (lines.children.length >= 30) return;
-      lines.insertAdjacentHTML("beforeend", ingredientRow([name]));
+      lines.insertAdjacentHTML("beforeend", ingredientRow([name], scanned));
       refresh();
       lines.lastElementChild.querySelector(name ? ".amount" : ".ing").focus();
     }
@@ -139,9 +155,13 @@ export function makeEditor(root, service) {
       if (!e.target.matches(".unit")) return;
       const amount = e.target.previousElementSibling;
       amount.disabled =
-        e.target.value.startsWith("To ") || e.target.value === "For foam";
+        e.target.value.startsWith("To ") ||
+        e.target.value === "For foam" ||
+        e.target.value === "Not listed";
       amount.required = !amount.disabled;
-      if (!amount.disabled && !amount.value) amount.value = 1;
+      if (amount.disabled) amount.value = "";
+      else if (!amount.value && !scanned) amount.value = 1;
+      if (scanned) lines.dispatchEvent(new Event("input", { bubbles: true }));
     };
     refresh();
   }
@@ -151,6 +171,7 @@ export function makeEditor(root, service) {
     item = {},
     stock = [],
     scan = false,
+    onReading,
     save,
     remove,
   }) {
@@ -166,11 +187,13 @@ export function makeEditor(root, service) {
         ? "Edit cocktail"
         : remix
           ? "Remix cocktail"
-          : "Create cocktail"
+          : item.scanSource
+            ? "Review cocktail"
+            : "Create cocktail"
       : editing
         ? "Edit ingredient"
         : scan
-          ? "Scan bottle"
+          ? "Scan a photo"
           : "Add ingredient";
     editor.innerHTML = `<form id="entry-form" autocomplete="off">
     <div class="form-title"><h2 id="formTitle">${title}</h2><button type="button" class="circle close" aria-label="Close editor">${icon("close")}</button></div>
@@ -179,7 +202,7 @@ export function makeEditor(root, service) {
       <div id="form-error" role="alert" hidden></div>
       <div id="normal-actions">
         ${editing ? `<button type="button" class="text-icon danger" id="remove">${icon("trash")}Delete</button>` : `<button type="button" id="cancel-edit" class="text-icon">Cancel</button>`}
-        <button class="primary" id="save-entry">${editing ? "Save changes" : remix ? "Save remix" : recipe ? "Save cocktail" : "Add to my bar"}</button>
+        <button class="primary" id="save-entry" ${scan ? "hidden" : ""}>${editing ? "Save changes" : remix ? "Save remix" : recipe ? (item.scanSource ? "Add to my recipes" : "Save cocktail") : "Add to my bar"}</button>
       </div>
       <div id="confirm-actions" hidden><p>Delete this ${recipe ? "cocktail" : "ingredient"} and its photo?</p><button type="button" id="keep" class="text-icon">Keep</button><button class="secondary danger" id="confirm-delete" type="button">Delete</button></div>
     </footer>
@@ -188,7 +211,7 @@ export function makeEditor(root, service) {
     let research = item.research;
     let photoMode = item.photoMode,
       cleanThumb = item.cleanThumb;
-    let image,
+    let image = item.newPhoto ? item.photo : undefined,
       controller,
       working = false,
       processing = false,
@@ -216,8 +239,48 @@ export function makeEditor(root, service) {
       controller?.abort();
       handlers.abort();
     };
-    if (recipe) setupRows();
-    else {
+    const revealBottle = () => {
+      find(".bottle-fields").hidden = false;
+      find("#save-entry").hidden = false;
+      if (find("#manual-bottle")) find("#manual-bottle").hidden = true;
+      if (scan) find("#formTitle").textContent = "Review bottle";
+    };
+    if (scan)
+      find("#manual-bottle").onclick = () => {
+        revealBottle();
+        find("#name").focus();
+      };
+    function formula() {
+      return {
+        name: find("#name").value.trim(),
+        method: form.elements.method.value.trim(),
+        scanSource: item.scanSource,
+        ingredients: [...form.querySelectorAll(".ingredient-line")].map(
+          (row) => {
+            const qty = row.querySelector(".amount");
+            return [
+              row.querySelector(".ing").value.trim(),
+              qty.disabled ? null : Number(qty.value),
+              row.querySelector(".unit").value,
+            ];
+          },
+        ),
+      };
+    }
+    if (recipe) {
+      setupRows(!!item.scanSource);
+      setupReview(
+        form,
+        item,
+        stock,
+        service,
+        handlers.signal,
+        formula,
+        (value) => {
+          research = value;
+        },
+      );
+    } else {
       const researchButton = find("#research"),
         output = find("#research-info");
       const draft = () => ({
@@ -419,26 +482,77 @@ export function makeEditor(root, service) {
         showGuide();
         preview.hidden = false;
         preview.querySelector("img").src = image;
-        if (recipe) {
+        if (
+          recipe &&
+          (editing ||
+            item.ingredients ||
+            (find("#name").value.trim() && form.elements.method.value.trim()))
+        ) {
           status.textContent = "Photo ready.";
           return;
         }
-        const before = [find("#name").value, find("#label").value];
-        const start = "Reading label…";
-        status.textContent = start;
+        const before = [find("#name").value, find("#label")?.value];
+        const progress = (text) => {
+          if (!signal.aborted && form.isConnected) status.textContent = text;
+        };
         let match;
         try {
-          match = await service.scan(prepared.jpeg);
+          match = await readPhoto(prepared, {
+            service,
+            mode: editing ? "bottle" : "auto",
+            signal,
+            progress,
+            localOnly: !!form.elements.localOnly?.checked,
+          });
         } catch {
-          status.textContent =
-            "Scan unavailable. Enter the details manually or try again.";
+          progress(
+            recipe
+              ? "Photo ready. Enter the details below or try a clearer page."
+              : "Couldn’t read the photo. Enter the details manually or try again.",
+          );
           return;
         }
         if (signal.aborted || !form.isConnected || !editor.open) return;
-        if (!match)
-          status.textContent =
-            "No clear match. Enter the ingredient below or try a closer photo.";
-        else {
+        if (!match) {
+          progress(
+            recipe
+              ? "Photo ready. Enter the recipe below."
+              : "No clear match. Try a closer photo or enter a bottle manually.",
+          );
+          return;
+        }
+        if (
+          !editing &&
+          (match.kind === "cocktail" || match.kind === "menu" || recipe)
+        ) {
+          const hasDraft = !!(
+            find("#name").value.trim() ||
+            find("#label")?.value.trim() ||
+            (recipe &&
+              [
+                ...form.querySelectorAll(
+                  ".ing,textarea,#baseName,#flavorName,#glass,#garnish",
+                ),
+              ].some((el) => el.value.trim()))
+          );
+          if (
+            hasDraft &&
+            !window.confirm(
+              "Open the detected " +
+                (match.kind === "cocktail" ? "cocktail" : match.kind) +
+                " instead of your unsaved draft?",
+            )
+          ) {
+            progress("Photo added. Your entries were kept.");
+            return;
+          }
+          const journal = recipe ? journalValue(form) : undefined;
+          handlers.abort();
+          onReading(match, prepared.jpeg, journal);
+          return;
+        }
+        if (match.kind === "bottle") {
+          revealBottle();
           if (
             before[0] === find("#name").value &&
             before[1] === find("#label").value
@@ -515,19 +629,10 @@ export function makeEditor(root, service) {
       if (!values.name) return message("Enter a name.");
       let data;
       if (recipe) {
-        const ingredients = [...form.querySelectorAll(".ingredient-line")].map(
-          (row) => {
-            const qty = row.querySelector(".amount");
-            return [
-              row.querySelector(".ing").value.trim(),
-              qty.disabled ? null : Number(qty.value),
-              row.querySelector(".unit").value,
-            ];
-          },
-        );
+        const { ingredients } = formula();
         if (ingredients.some(([n]) => !n))
           return message("Give each ingredient a name.");
-        if (!values.method)
+        if (!values.method && !item.scanSource)
           return message("Describe how to make this cocktail.");
         const { name, method, description, glass, garnish } = values;
         const flavors =
@@ -541,8 +646,16 @@ export function makeEditor(root, service) {
           return message(
             "Enter up to 8 flavors, with at most 100 characters each.",
           );
+        let journal;
+        try {
+          journal = journalValue(form);
+        } catch (err) {
+          return message(err.message);
+        }
         data = {
           name,
+          ...(journal ? { journal } : {}),
+          ...(item.scanSource ? { scanSource: item.scanSource } : {}),
           base: values.baseName || ingredients[0][0],
           ingredients,
           method,
@@ -585,8 +698,11 @@ export function makeEditor(root, service) {
     editor.scrollTop = 0;
     if (scan) {
       find("#camera").focus();
-      if (window.matchMedia("(pointer: coarse)").matches)
-        find("#capture").click();
-    } else find("#name").focus();
+      // Let the user choose the camera, library or on-device reader before scanning.
+    } else if (item.focusJournal) {
+      find(".journal-fields").open = true;
+      find('[name="journal-notes"]').focus();
+    } else if (item.newPhoto) find(".close").focus({ preventScroll: true });
+    else find("#name").focus();
   };
 }
