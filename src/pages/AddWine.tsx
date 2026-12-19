@@ -1,3 +1,5 @@
+import { cacheWine } from "@/lib/offline-cellar";
+import { cellarSync } from "@/lib/offline-sync";
 import { sameLocation, sameRack } from "@/lib/rackLabel";
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "@/lib/router-compat";
@@ -468,10 +470,14 @@ const AddWine = () => {
         if (!existingWine.region && wineData.region) updates.region = wineData.region;
         if (!existingWine.alcohol_content && wineData.alcohol_content) updates.alcohol_content = wineData.alcohol_content;
         if (!existingWine.grape_varietals && wineData.grape_varietals) updates.grape_varietals = wineData.grape_varietals;
-        const {
-          error
-        } = await supabase.from("wines").update(updates).eq("id", existingWine.id);
+        const { data, error } = await supabase
+          .from("wines")
+          .update(updates)
+          .eq("id", existingWine.id)
+          .select();
         if (error) throw error;
+        cellarSync.invalidate(session.user.id);
+        if (data?.[0]) await cacheWine(session.user.id, data[0]);
         toast.success("Wine updated with new photos and details!");
       } else {
         const {
@@ -479,6 +485,8 @@ const AddWine = () => {
           error
         } = await supabase.from("wines").insert(wineData).select();
         if (error) throw error;
+        cellarSync.invalidate(session.user.id);
+        if (data?.[0]) await cacheWine(session.user.id, data[0]);
         toast.success("Wine added to your cellar!");
       }
 

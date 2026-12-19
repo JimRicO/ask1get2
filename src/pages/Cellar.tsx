@@ -16,7 +16,12 @@ import { revealDelay } from "@/lib/cave-motion";
 import { formatRack, sameRack } from "@/lib/rackLabel";
 import CellarSommelier from "@/components/CellarSommelier";
 import { LocationEditor } from "@/components/LocationEditor";
-import { readCellarSnapshot, saveCellarSnapshot, cacheWine } from "@/lib/offline-cellar";
+import {
+  readCellarSnapshot,
+  cacheWine,
+  type CachedWine,
+} from "@/lib/offline-cellar";
+import { cellarSync } from "@/lib/offline-sync";
 import { useOnline } from "@/hooks/use-online";
 
 interface WineData {
@@ -198,7 +203,8 @@ const Cellar = () => {
 
   useEffect(() => {
     if (session) {
-      fetchWines();
+      const controller = new AbortController();
+      void fetchWines(controller.signal);
 
       // Set up realtime subscription for wine updates
       const channel = supabase
@@ -212,6 +218,10 @@ const Cellar = () => {
             filter: `user_id=eq.${session.user.id}`,
           },
           (payload) => {
+            if (payload.new.user_id === session.user.id) {
+              cellarSync.invalidate(session.user.id);
+              void cacheWine(session.user.id, payload.new as CachedWine);
+            }
             setWines((currentWines) =>
               currentWines.map((wine) =>
                 wine.id === payload.new.id ? { ...wine, ...payload.new } : wine,
@@ -229,18 +239,23 @@ const Cellar = () => {
             filter: `user_id=eq.${session.user.id}`,
           },
           (payload) => {
+            if (payload.new.user_id === session.user.id) {
+              cellarSync.invalidate(session.user.id);
+              void cacheWine(session.user.id, payload.new as CachedWine);
+            }
             setWines((currentWines) => [payload.new as WineData, ...currentWines]);
           },
         )
         .subscribe();
       return () => {
+        controller.abort();
         supabase.removeChannel(channel);
       };
     }
     return undefined;
   }, [session?.user.id, online]);
 
-  const fetchWines = async () => {
+  const fetchWines = async (signal: AbortSignal) => {
     try {
       if (!session?.user?.id) {
         setWines([]);
@@ -248,6 +263,7 @@ const Cellar = () => {
         return;
       }
       const saved = await readCellarSnapshot(session.user.id);
+      if (signal.aborted) return;
       if (saved) {
         setWines(saved.wines.map((wine) => ({ ...wine, storage_locations: Array.isArray(wine.storage_locations) ? wine.storage_locations : [] })) as unknown as WineData[]);
         setLoading(false);
@@ -256,18 +272,8 @@ const Cellar = () => {
         if (!saved) toast.error("No saved cellar on this device. Connect once to download it.");
         return;
       }
-      // Explicit pagination avoids the Data API's default row ceiling.
-      const rows = [];
-      for (let offset = 0; ; offset += 500) {
-        const { data: page, error } = await supabase.from("wines").select("*")
-          .eq("user_id", session.user.id).order("created_at", { ascending: false }).order("id")
-          .range(offset, offset + 499);
-        if (error) throw error;
-        rows.push(...(page ?? []));
-        if (!page || page.length < 500) break;
-      }
-      const data = rows;
-      await saveCellarSnapshot(session.user.id, data);
+      const data = await cellarSync.load(supabase, session.user.id);
+      if (signal.aborted) return;
 
       const transformedWines = (data || []).map((wine) => ({
         ...wine,
@@ -277,10 +283,11 @@ const Cellar = () => {
       })) as unknown as WineData[];
       setWines(transformedWines);
     } catch (error: any) {
+      if (signal.aborted) return;
       toast.error("Failed to load wines");
       console.error("Fetch wines error:", error);
     } finally {
-      setLoading(false);
+      if (!signal.aborted) setLoading(false);
     }
   };
 
@@ -318,6 +325,7 @@ const Cellar = () => {
       setWines(prev);
       toast.error("Failed to update quantity");
     } else if (data && session) {
+      cellarSync.invalidate(session.user.id);
       await cacheWine(session.user.id, data);
     }
   };
@@ -961,7 +969,6 @@ const Cellar = () => {
           <img src={cellarSeal.url} alt="Wine & Virtue" className="h-auto w-[240px] rounded-full opacity-95 shadow-[0_18px_30px_-10px_rgba(0,0,0,0.95),0_4px_8px_rgba(0,0,0,0.6),inset_0_0_0_1px_rgba(0,0,0,0.4)] [filter:drop-shadow(0_2px_1px_rgba(255,225,190,0.08))]" />
         </div>
       </div>
-      {!online && <div role="status" className="fixed bottom-24 left-0 right-0 z-40 border-y border-primary/30 bg-background px-4 py-2 text-center text-sm text-primary">Offline · saved cellar · read only</div>}
       <CellarSommelier />
       <LocationEditor
         open={editingLoc !== null}

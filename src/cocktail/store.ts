@@ -1,3 +1,5 @@
+import { changeBarSnapshot } from "../lib/offline-cellar";
+import { barSync } from "../lib/offline-sync";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/integrations/supabase/types";
 import {
@@ -64,23 +66,13 @@ export function cocktailStore(
     });
   }
   async function list() {
-    const rows: Row[] = [];
-    for (let offset = 0; ; offset += 500) {
-      const { data, error } = await client
-        .from("cocktail_entries")
-        .select("*")
-        .eq("user_id", userId)
-        .order("updated_at", { ascending: false })
-        .order("id")
-        .range(offset, offset + 499);
-      if (error)
-        throw Error(
-          "Couldn’t load your bar. Check your connection and try again.",
-        );
-      rows.push(...data);
-      if (data.length < 500) break;
+    try {
+      return await present(await barSync.load(client, userId));
+    } catch {
+      throw Error(
+        "Couldn’t load your bar. Check your connection and try again.",
+      );
     }
-    return present(rows);
   }
   async function discard(path: string) {
     signed.delete(path);
@@ -99,6 +91,8 @@ export function cocktailStore(
         .maybeSingle();
       if (error) throw Error("Couldn’t delete this entry. Try again.");
       if (!data) throw Error(conflict);
+      barSync.invalidate(userId);
+      await changeBarSnapshot(userId, op.id);
       if (old) await discard(old);
       paths.delete(op.id);
       return { id: op.id };
@@ -146,6 +140,8 @@ export function cocktailStore(
           : conflict,
       );
     }
+    barSync.invalidate(userId);
+    await changeBarSnapshot(userId, data);
     if (old && data.photo_path !== old) await discard(old);
     return (await present([data]))[0];
   }
@@ -174,8 +170,12 @@ export function cocktailStore(
         saved.research ? "payload->research->thumbnail" : "payload->research",
         null,
       )
-      .select("id")
+      .select("*")
       .maybeSingle();
+    if (!error && data) {
+      barSync.invalidate(userId);
+      await changeBarSnapshot(userId, data);
+    }
     return !error && !!data;
   }
   async function wines() {

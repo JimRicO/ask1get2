@@ -11,6 +11,12 @@ const Layout = ({ children }: LayoutProps) => {
   const navigate = useNavigate();
   const touchRef = useRef<{ x: number; y: number; time: number } | null>(null);
 
+  function visit(path: string) {
+    if (!navigator.onLine && navigator.serviceWorker?.controller)
+      window.location.assign(path);
+    else navigate(path);
+  }
+
   const navItems = [
     { preset: "cellar" as const, path: "/cellar" },
     { preset: "pair" as const, path: "/pair" },
@@ -53,7 +59,7 @@ const Layout = ({ children }: LayoutProps) => {
           const idx = navItems.findIndex((n) => n.path === location.pathname);
           if (idx === -1) return;
           const next = navItems[idx + (dx < 0 ? 1 : -1)];
-          if (next) navigate(next.path);
+          if (next) visit(next.path);
         }}
       >
         {children}
@@ -69,7 +75,7 @@ const Layout = ({ children }: LayoutProps) => {
                 key={path}
                 preset={preset}
                 isActive={location.pathname === path}
-                onClick={() => navigate(path)}
+                onClick={() => visit(path)}
               />
             ))}
           </div>

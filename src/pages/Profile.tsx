@@ -3,6 +3,7 @@ import { useNavigate } from "@/lib/router-compat";
 import { supabase } from "@/integrations/supabase/client";
 import Layout from "@/components/Layout";
 import { Button } from "@/components/ui/button";
+import { InstallApp } from "@/components/OfflineCellarSetup";
 import { Switch } from "@/components/ui/switch";
 import {
   cloudScanEnabled,
@@ -215,6 +216,7 @@ But on what? Wine, poetry, or virtue, as you wish."
                 </button>
               </div>
             </div>
+            {session && <InstallApp />}
             <SommelierVoicePicker />
             <SommelierBehaviorPicker />
             {session && (

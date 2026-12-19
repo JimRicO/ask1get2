@@ -1,16 +1,49 @@
 {
-  "name": "CellarKey - Wine Cellar Manager",
-  "short_name": "CellarKey",
-  "description": "AI-powered wine cellar management",
-  "start_url": "/",
+  "id": "/",
+  "name": "Wine & Virtue",
+  "short_name": "Wine & Virtue",
+  "description": "Your private wine cellar, Cocktail OK bar and saved recipes.",
+  "lang": "en",
+  "start_url": "/cellar",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#FFF8DC",
-  "theme_color": "#722F37",
+  "background_color": "#0f0507",
+  "theme_color": "#0f0507",
+  "categories": ["food", "lifestyle"],
   "icons": [
     {
-      "src": "/favicon.ico",
-      "sizes": "64x64 32x32 24x24 16x16",
-      "type": "image/x-icon"
+      "src": "/icons/wv-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/wv-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/wv-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "My cellar",
+      "url": "/cellar"
+    },
+    {
+      "name": "Cocktail OK · My bar",
+      "short_name": "My bar",
+      "url": "/cocktail#bar"
+    },
+    {
+      "name": "Cocktail OK · My recipes",
+      "short_name": "My recipes",
+      "url": "/cocktail#mine"
     }
   ]
 }

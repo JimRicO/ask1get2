@@ -23,7 +23,13 @@ import { validateWineData } from "@/lib/wineValidation";
 import { normalizeCountry } from "@/lib/normalizeCountry";
 import { normalizeGrapeList } from "@/lib/normalizeGrape";
 import { normalizeImageOrientation } from "@/lib/normalizeImageOrientation";
-import { readCellarSnapshot, cacheWine } from "@/lib/offline-cellar";
+import {
+  readCellarSnapshot,
+  cacheWine,
+  forgetWine,
+  offlineUser,
+} from "@/lib/offline-cellar";
+import { cellarSync } from "@/lib/offline-sync";
 import { useOnline } from "@/hooks/use-online";
 
 /* The four views a bottle has. Fixed order, so the plate can report "3 of 4"
@@ -189,7 +195,10 @@ const WineDetail = () => {
         const result = await supabase.from("wines").select("*").eq("id", id ?? "").single();
         if (result.error && !saved) throw result.error;
         data = result.data ?? saved;
-        if (result.data) await cacheWine(session.user.id, result.data);
+        if (result.data) {
+          cellarSync.invalidate(session.user.id);
+          await cacheWine(session.user.id, result.data);
+        }
       }
       if (!data) throw new Error("No saved bottle details on this device");
       
@@ -306,6 +315,11 @@ const WineDetail = () => {
         error
       } = await supabase.from("wines").delete().eq("id", wine.id);
       if (error) throw error;
+      const account = offlineUser();
+      if (account) {
+        cellarSync.invalidate(account);
+        await forgetWine(account, wine.id);
+      }
       toast.success("Wine deleted");
       navigate("/cellar");
     } catch (error: any) {

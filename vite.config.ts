@@ -6,7 +6,54 @@
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
-import { copyFileSync, mkdirSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
+import { createHash } from "node:crypto";
+import { build } from "vite";
+
+// Build a tiny independent reader. A cold launch must not depend on the
+// router's SSR response, private URLs, a token refresh or previously visited pages.
+const output = "public/wv-offline";
+await build({
+  configFile: false,
+  root: "src/offline",
+  publicDir: false,
+  base: "/wv-offline/",
+  build: {
+    outDir: "../../" + output,
+    emptyOutDir: true,
+    assetsDir: "",
+    modulePreload: false,
+  },
+});
+const files = [
+  ...readdirSync(output).map((file) => "/wv-offline/" + file),
+  "/manifest.json",
+  ...readdirSync("public/icons")
+    .filter((name) => name.startsWith("wv-"))
+    .map((name) => "/icons/" + name),
+  "/cocktail-assets/fonts/BodoniModa_400Regular.woff",
+  "/cocktail-assets/fonts/DMSans_400Regular.woff",
+  "/cocktail-assets/fonts/DMSans_700Bold.woff",
+].sort();
+const revision = createHash("sha256");
+for (const file of [...files, "/cellar-sw.js"])
+  revision.update(file).update(readFileSync("public" + file));
+writeFileSync(
+  output + "/precache.js",
+  "self.archive = " +
+    JSON.stringify({
+      revision: revision.digest("hex").slice(0, 16),
+      files,
+      html: readFileSync(output + "/index.html", "utf8"),
+    }) +
+    ";\n",
+);
 
 // Tesseract resolves the language file by an exact name. Keep its assets on
 // the same origin, out of the client bundle and off the network until a scan.
