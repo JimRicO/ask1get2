@@ -8,6 +8,7 @@ import {
   recognize,
 } from "./bar.js";
 import { normalize } from "./recipes.js";
+import { menuInfo } from "./menu.js";
 import { references } from "./lookup.js";
 import { bindPhotoInput, preparePhoto, cleanedThumbnail } from "./photos.js";
 
@@ -77,6 +78,7 @@ export function makeEditor(root, service) {
       ...new Set(stock.filter((i) => i.inStock).map((i) => i.name)),
     ];
     return `${item.inspiredBy ? `<p class="helper remix-origin">Inspired by <strong>${esc(item.inspiredBy.name)}</strong></p>` : ""}
+    ${menuInfo(item.menu, true)}
     ${input("name", "Cocktail name", item.name, "Give your cocktail a name", "required")}
     ${item.research ? `<div class="draft-source"><p class="helper">Check the measures and method before saving.</p>${references(item.research)}</div>` : ""}
     ${addPhoto(true, item)}
@@ -154,7 +156,11 @@ export function makeEditor(root, service) {
   }) {
     const recipe = kind === "recipe";
     const editing = item.kind === kind && item.id;
-    const remix = recipe && !editing && item.inspiredBy;
+    const remix =
+      recipe &&
+      !editing &&
+      !item.copyFromLibrary &&
+      (item.inspiredBy || item.onlineRemix);
     const title = recipe
       ? editing
         ? "Edit cocktail"
@@ -544,6 +550,7 @@ export function makeEditor(root, service) {
           glass,
           garnish,
           flavors: flavors.length ? flavors : ["House recipe"],
+          ...(item.menu ? { menu: item.menu } : {}),
           ...(item.inspiredBy ? { inspiredBy: item.inspiredBy } : {}),
         };
       } else {

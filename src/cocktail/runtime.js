@@ -32,6 +32,11 @@ import {
 } from "./bar.js";
 import { esc, icon, photoURL } from "./format.js";
 import { makeEditor } from "./editor.js";
+import { published } from "./published.js";
+import { openMenu } from "./menu-editor.js";
+import { menuInfo } from "./menu.js";
+import { pairDialog, foodMarkup } from "./pairings.js";
+import { discovery } from "./discovery.js";
 import { lookup, references } from "./lookup.js";
 
 export function mount(root, service, collection) {
@@ -39,6 +44,7 @@ export function mount(root, service, collection) {
   const { signal } = controller;
   const watch = (el, event, handler) =>
     el.addEventListener(event, handler, { signal });
+  const showOnline = discovery(service, launch, signal);
   const edit = makeEditor(root, service);
   const ordered = (rows, order) =>
     order.map((id) => rows.find((row) => row.id === id)).filter(Boolean);
@@ -89,7 +95,7 @@ export function mount(root, service, collection) {
   let stock = [],
     personal = [],
     variations = [],
-    all = [...originals, ...classics],
+    all = [...originals, ...classics, ...published],
     ready = false,
     syncing = false,
     choices = [];
@@ -142,7 +148,7 @@ export function mount(root, service, collection) {
   const bucketName = (r) =>
     r.kind === "recipe"
       ? "My recipe"
-      : r.kind === "classic"
+      : r.kind === "classic" || r.kind === "published"
         ? r.edition || "Classic"
         : r.kind === "mix"
           ? "Bar variation"
@@ -251,7 +257,7 @@ export function mount(root, service, collection) {
     }
   }
   function updateData() {
-    all = [...originals, ...classics, ...personal];
+    all = [...originals, ...classics, ...published, ...personal];
     variations = compose(stock, all);
     ranked = rank(all, stock);
     refreshPicks();
@@ -294,7 +300,7 @@ export function mount(root, service, collection) {
       render();
       if (!editor.open && hash.includes("/")) {
         if (!current || (page === "bottle" && !getRec(current.id))) route();
-        else if (dialog.open)
+        else if (dialog.open && !current.menuOnly)
           $(".stock-detail", dialog).outerHTML = matchDetail(current);
       }
     } catch (err) {
@@ -338,6 +344,31 @@ export function mount(root, service, collection) {
     }
     updateData();
     return entry;
+  }
+  function menuScan(food = false, reference) {
+    openMenu(editor, {
+      food,
+      reference,
+      existing: personal,
+      commit,
+      signal,
+      finish() {
+        if (dialog.open) dialog.close();
+        current = null;
+        navigate("mine", !!reference);
+        say("My recipes updated");
+      },
+      onDishes: (dishes) => pairFood(dishes),
+    });
+  }
+  function pairFood(dishes) {
+    pairDialog(editor, {
+      recipes: [...all, ...variations],
+      stock,
+      openRecipe,
+      scan: () => menuScan(true),
+      dishes,
+    });
   }
   function launch(kind, item = {}, scan = false) {
     const prev = current;
@@ -557,13 +588,16 @@ export function mount(root, service, collection) {
             plural(n, "ingredient") +
             " in your bar. Ice, water and garnishes are optional."
           : "Add what you have to see your matches.",
-        n
-          ? action("bar", "Manage my bar", "bottle", "secondary")
-          : scanButton() + pickBar(),
+        action("pair", "Pair food", "plate") +
+          (n
+            ? action("bar", "Manage my bar", "bottle", "secondary")
+            : pickBar()),
       ],
       mine: [
-        "Your own cocktails and variations.",
-        create() + action("research", "Find a recipe", "search", "secondary"),
+        "Your cocktails, remixes and saved menus.",
+        create() +
+          action("research", "Find a recipe", "search", "secondary") +
+          action("menu", "Scan menu", "camera", "secondary"),
       ],
     };
     el.className =
@@ -665,7 +699,7 @@ export function mount(root, service, collection) {
     <a class="tile-link" href="${recipeHash(rec)}" data-open="${rec.id}" aria-label="View ${esc(rec.name)} recipe">
       <div class="tile-image">${photo(rec, "", index < 4 ? "auto" : "low")}${rec.edition ? `<small class="edition">${esc(rec.edition)}</small>` : ""}</div>
       <div class="tile-info"><h3>${esc(rec.name)}</h3>
-        <p class="meta"><span>${esc(rec.base)}</span><span>${esc(rec.flavors[0])}</span></p>
+        <p class="meta"><span>${esc(rec.menuOnly ? rec.menu.venue || "Menu" : rec.base)}</span><span>${esc(rec.menuOnly ? rec.menu.price || rec.menu.date : rec.flavors[0])}</span></p>
         ${match ? `<p class="match ${classes}">${icon(classes ? "check" : "plus")}${esc(match)}</p>` : ""}
       </div>
       <div class="tile-tags">${esc(
@@ -722,9 +756,17 @@ export function mount(root, service, collection) {
         study.dataset.key = JSON.stringify([page, q, flight]);
       }
     }
+    $("#bar-tools").hidden = page !== "explore" || filter;
     $("#inventory").hidden = page !== "bar";
     shell.dataset.page = page;
     intro();
+    if (
+      reading ||
+      page === "bar" ||
+      (page === "bottle" && !picks) ||
+      (page === "ideas" && !active().length)
+    )
+      showOnline($("#discover"), { enabled: false });
     if (reading) {
       choices = classics;
       syncFavorites();
@@ -864,6 +906,13 @@ export function mount(root, service, collection) {
                 rec.ingredients.some(([name]) => provides(i, name)),
             ))),
     );
+    showOnline($("#discover"), {
+      query: q,
+      bottle: !q && picks ? selectedBottle() : undefined,
+      stock,
+      count: results.length,
+      enabled: !!q || !!(picks && segment === "all" && !filter),
+    });
     choices = results;
     for (const [id, value, label] of [
       ["base", base, "Spirit"],
@@ -881,7 +930,9 @@ export function mount(root, service, collection) {
     $("#count").textContent = results.length;
     $("#resultStatus").textContent = plural(results.length, "cocktail");
     $("#results").innerHTML = results.map(tile).join("");
-    $("#empty").hidden = !!results.length;
+    $("#empty").hidden =
+      !!results.length ||
+      (!!q && !$("#discover").hidden && service.webPolicy?.() !== "off");
     if (!results.length) {
       let empty = [
         "search",
@@ -919,8 +970,10 @@ export function mount(root, service, collection) {
               ]
             : [
                 "bottle",
-                "No matching cocktails yet",
-                "Check the ingredient name or start your own recipe with this bottle.",
+                "No saved recipes yet",
+                service.webPolicy?.() === "off"
+                  ? "Start a recipe with this bottle or enable online search in Profile."
+                  : "Search online above or start a recipe with this bottle.",
                 action("bottle-recipe", "Create a cocktail", "plus"),
               ];
         }
@@ -993,6 +1046,12 @@ export function mount(root, service, collection) {
   $("#search").onsubmit = (e) => {
     e.preventDefault();
     search.blur();
+    if (
+      search.value.trim() &&
+      !$("#discover").hidden &&
+      !$("#collection").hidden
+    )
+      $("#discover [data-online]:not([hidden])")?.click();
   };
   $("#open-search").onclick = revealSearch;
   $("#clear").onclick = () => {
@@ -1101,9 +1160,34 @@ export function mount(root, service, collection) {
           });
         break;
       }
+      case "menu":
+        menuScan();
+        break;
+      case "pair":
+        pairFood();
+        break;
+      case "find-menu":
+        lookup(
+          editor,
+          service,
+          launch,
+          "research",
+          [...classics, ...published, ...originals],
+          stock,
+          current.name,
+          current.menu,
+        );
+        break;
       case "wine":
       case "research":
-        lookup(editor, service, launch, d.action, classics);
+        lookup(
+          editor,
+          service,
+          launch,
+          d.action,
+          [...classics, ...published, ...originals],
+          stock,
+        );
         break;
       case "scan":
         launch("ingredient", {}, true);
@@ -1115,10 +1199,34 @@ export function mount(root, service, collection) {
         launch("recipe");
         break;
       case "edit":
-        launch("recipe", current);
+        if (current.menuOnly) menuScan(false, current);
+        else launch("recipe", current);
         break;
       case "remix":
-        launch("recipe", remixDraft(current));
+        if (current.menuOnly) {
+          const names = current.menu.listing
+            .split(/[,·•;]+/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+          launch("recipe", {
+            name: current.name,
+            menu: current.menu,
+            inspiredBy: { id: current.id, name: current.name },
+            ...(names.length &&
+            names.length <= 30 &&
+            names.every((n) => n.length <= 100)
+              ? { ingredients: names.map((n) => [n, null, "part"]) }
+              : {}),
+          });
+        } else launch("recipe", remixDraft(current));
+        break;
+      case "add-published":
+        launch("recipe", {
+          ...remixDraft(current),
+          name: current.name,
+          research: current.research,
+          copyFromLibrary: true,
+        });
         break;
       case "save-mix":
         launch("recipe", { ...current, photo: false });
@@ -1207,16 +1315,19 @@ export function mount(root, service, collection) {
       </div>
       <div class="recipe-art">
         ${photo(rec, rec.name)}
+        ${rec.menuOnly && rec.photo ? `<button class="view-card text-icon menu-photo-link">${icon("camera")}View menu</button>` : ""}
         ${!rec.kind ? `<button class="view-card text-icon">${icon("card")}Original card</button>` : ""}
       </div>
       <div class="detail">
         <div class="detail-head">
           <h2 id="recipeTitle">${esc(rec.name)}</h2>
           ${credit}
+          ${menuInfo(rec.menu, !rec.menuOnly)}
           ${rec.description ? `<p class="recipe-description">${esc(rec.description)}</p>` : ""}
-          ${rec.kind === "recipe" ? action("edit", "Edit cocktail", "note", "text-icon recipe-edit") : rec.kind === "mix" ? action("save-mix", "Save to my recipes", "plus", "text-icon recipe-edit") : ""}
+          ${rec.kind === "published" ? action("add-published", "Add to my recipes", "plus", "text-icon recipe-edit") : rec.kind === "recipe" ? action("edit", rec.menuOnly ? "Edit menu entry" : "Edit cocktail", "note", "text-icon recipe-edit") : rec.kind === "mix" ? action("save-mix", "Save to my recipes", "plus", "text-icon recipe-edit") : ""}
         </div>
-        <div class="row scale">
+        ${rec.menuOnly ? `<div class="menu-follow"><p class="helper">Find a published recipe or build your own version from this listing. Both save separately.</p>${action("find-menu", "Find a recipe", "search")}</div>` : ""}
+        <div class="row scale" ${rec.menuOnly ? "hidden" : ""}>
           <h3>Ingredients</h3>
           <div class="buttons">
             <span id="servingLabel">Serving</span>
@@ -1233,7 +1344,7 @@ export function mount(root, service, collection) {
          <select id="recipePartSize" aria-label="Volume per part"><option value="">Show parts</option>${[10, 15, 20, 25, 30].map((n) => `<option value="${n}">${n} ml</option>`).join("")}</select></label>`
             : ""
         }
-        <ul class="ingredients">
+        <ul class="ingredients" ${rec.menuOnly ? "hidden" : ""}>
           ${rec.ingredients.map(([name], i) => `<li><label><input type="checkbox"><span class="check">${icon("check")}</span><span class="ing-name">${ingredientName(name, i)}</span><span class="qty"></span></label></li>`).join("")}
         </ul>
         ${
@@ -1245,16 +1356,16 @@ export function mount(root, service, collection) {
             : ""
         }
         ${guidance?.note ? `<p class="recipe-note">${esc(guidance.note)}${guidance.id === 4 ? ' <a target="_blank" rel="noopener noreferrer" href="https://www.poison.org/articles/activated-charcoal">Poison Control</a>' : ""}</p>` : ""}
-        <div class="finish">
+        <div class="finish" ${rec.menuOnly ? "hidden" : ""}>
           ${rec.garnish ? `<div><b>Garnish</b><span>${esc(rec.garnish)}</span></div>` : ""}
           ${rec.glass ? `<div><b>Glass</b><span>${esc(rec.glass)}</span></div>` : ""}
         </div>
-        <h3>${rec.kind === "recipe" ? "Method" : "Suggested method"}</h3><p class="method">${esc(rec.method)}</p>
+        ${rec.menuOnly ? "" : `<h3>${rec.kind === "recipe" ? "Method" : "Suggested method"}</h3><p class="method">${esc(rec.method)}</p>`}
         ${references(rec.research, rec.attribution)}
-        ${matchDetail(rec)}
+        ${rec.menuOnly ? "" : matchDetail(rec) + foodMarkup(rec)}
         ${connections(rec, getRec, picks ? picks.mixes.filter((m) => m.ready).map((m) => m.rec) : variations)}
         <div class="bottom">
-          ${action("remix", "Remix cocktail", "mix", "text-icon")}
+          ${action("remix", rec.menuOnly ? "Build my version" : "Remix cocktail", "mix", "text-icon")}
           <button id="note" class="text-icon" ${rec.kind === "mix" ? "hidden" : ""} aria-expanded="false" aria-controls="noteBody">${icon("note")}My notes</button>
         </div>
         <div id="noteBody" hidden>
@@ -1302,6 +1413,13 @@ export function mount(root, service, collection) {
         panel.scrollIntoView({ block: "nearest" });
       }
     };
+    if (rec.menuOnly && rec.photo)
+      $(".menu-photo-link").onclick = () => {
+        const image = $("img", original);
+        image.src = rec.photo;
+        image.alt = "Menu · " + rec.name;
+        original.showModal();
+      };
     if (!rec.kind)
       $(".view-card").onclick = async (e) => {
         const btn = e.currentTarget;

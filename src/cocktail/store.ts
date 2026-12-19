@@ -3,7 +3,7 @@ import type { Database, Json } from "@/integrations/supabase/types";
 import {
   cellarIngredient,
   ingredientData,
-  recipeData,
+  storedRecipe,
   ingredientResearch,
 } from "./contracts";
 
@@ -28,7 +28,7 @@ export function cocktailStore(
     !!path && path.startsWith(userId + "/");
   const parse = (kind: string, data: unknown) => {
     const result = (
-      kind === "ingredient" ? ingredientData : recipeData
+      kind === "ingredient" ? ingredientData : storedRecipe
     ).safeParse(data);
     if (!result.success)
       throw Error(

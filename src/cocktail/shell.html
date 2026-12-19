@@ -25,6 +25,7 @@
     <symbol id="i-note" viewBox="0 0 24 24"><path d="m15 5 4 4M4 20l5-1L21 7a2 2 0 0 0 0-3l-1-1a2 2 0 0 0-3 0L5 15l-1 5Z"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="M12 16v-5m0-4v.3"/></symbol>
     <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m5 0h3"/><circle cx="9" cy="7" r="2.2"/><circle cx="15.5" cy="17" r="2.2"/></symbol>
+    <symbol id="i-plate" viewBox="0 0 24 24"><path d="M2 3v5q0 2 2 2t2-2V3M4 3v18M21 21V3q-3 3-3 10h3"/><ellipse cx="12" cy="12" rx="4" ry="7"/></symbol>
   </svg>
   <a class="skip" href="#collection">Skip to cocktails</a>
   <header>
@@ -80,6 +81,11 @@
       </div>
     </section>
     <section id="collection" class="wrap" aria-labelledby="sectionTitle">
+      <div id="bar-tools" class="tool-row" hidden>
+        <button type="button" class="text-icon" data-action="research"><svg class="icon"><use href="#i-search"/></svg>Find a recipe</button>
+        <button type="button" class="text-icon" data-action="menu"><svg class="icon"><use href="#i-camera"/></svg>Scan menu</button>
+        <button type="button" class="text-icon" data-action="pair"><svg class="icon"><use href="#i-plate"/></svg>Pair food</button>
+      </div>
       <div id="sections"></div>
       <div class="toolbar">
         <div class="heading">
@@ -103,6 +109,7 @@
         </div>
       </div>
       <div id="activeFilters" hidden><span></span><button id="reset">Clear filters</button></div>
+      <div class="discovery" id="discover" hidden></div>
       <div id="results"></div>
       <div id="empty" hidden></div>
       <div class="sr-only" id="resultStatus" role="status"></div>

@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { cocktailStore } from "./store";
 import { remixDraft } from "./recipes.js";
 import { classics } from "./reference.js";
+import { menuRecord } from "./menu.js";
 
 const owner = "43241546-d33b-4bd2-9c64-af6857ec2411";
 function fixture() {
@@ -261,4 +262,41 @@ test("a remix is inserted under its own ID and retains its source after reload a
   expect(
     requests.filter((r) => r.kind === "PATCH").map((r) => r.query.id),
   ).toEqual(["eq." + id]);
+});
+
+test("menu entries preserve their private photo and editable printed source across reloads", async () => {
+  const { store, requests } = fixture();
+  const id = crypto.randomUUID();
+  const menu = {
+    title: "Nightcap",
+    venue: "Bar",
+    location: "Queens",
+    listing: "Rum, bitters",
+    price: "$14",
+    date: "2026-12-18",
+    url: "https://example.org/menu",
+  };
+  const first = await store.change({
+    id,
+    kind: "recipe",
+    revision: 0,
+    data: menuRecord(menu),
+    image: "data:image/jpeg;base64,/9j/AA==",
+  });
+  expect(first.photo).toContain(owner);
+  const [saved] = await store.list();
+  expect(saved.menu).toEqual(menu);
+  expect(saved.menuOnly).toBe(true);
+  expect(saved.ingredients).toEqual([]);
+  const updated = await store.change({
+    id,
+    kind: "recipe",
+    revision: 1,
+    data: menuRecord({ ...menu, price: "$15" }),
+  });
+  expect(updated.photo).toBe(first.photo);
+  expect(updated.menu.price).toBe("$15");
+  expect(requests.find((r) => r.kind === "PATCH").query.user_id).toBe(
+    "eq." + owner,
+  );
 });

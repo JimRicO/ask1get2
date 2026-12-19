@@ -26,3 +26,6 @@ dist-ssr
 # Build output
 .output
 .wrangler
+
+# Generated from pinned dependencies by Vite
+/public/cocktail-assets/reader-7/

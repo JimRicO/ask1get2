@@ -13,6 +13,7 @@ type Services = Storage & {
       photoOnly?: boolean;
     },
   ) => Promise<unknown>;
+  webPolicy: () => "auto" | "ask" | "off";
   autoResearch: () => boolean;
   autoPhotos: () => boolean;
   go: (hash: string, replace: boolean, recipe: boolean) => void;

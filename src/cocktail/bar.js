@@ -1,4 +1,5 @@
 import { normalize } from "./recipes.js";
+import { spiritStyle, mayBeSpirit, isPandan } from "./families.js";
 
 export const groups = {
   Spirits: [
@@ -175,6 +176,22 @@ for (const [canonical, ...variants] of [
     "ron blanco",
     "rhum blanc",
   ],
+  ["Rum", "rhum", "ron"],
+  ["Rhum agricole", "agricole rum", "rum agricole", "agricole rhum"],
+  [
+    "Aged rhum agricole",
+    "rhum vieux agricole",
+    "rhum agricole vieux",
+    "aged agricole rum",
+    "aged rum agricole",
+  ],
+  [
+    "White rhum agricole",
+    "rhum blanc agricole",
+    "rhum agricole blanc",
+    "white agricole rum",
+  ],
+  ["Gin", "ginebra"],
   ["Whiskey", "whisky"],
   ["Irish whiskey", "Irish whisky", "Jameson Irish whiskey"],
   ["Peychaud’s bitters", "Peychauds", "Peychauds bitters", "Peychaud’s"],
@@ -377,6 +394,9 @@ const brands = [
 const specialties = {
   Spirits: [
     "Aged rum",
+    "Rhum agricole",
+    "Aged rhum agricole",
+    "White rhum agricole",
     "Canadian whisky",
     "Dry gin",
     "London dry gin",
@@ -385,6 +405,7 @@ const specialties = {
   ],
   Liqueurs: [
     "Sloe gin",
+    "Pandan liqueur",
     "Black raspberry liqueur",
     "Crème de cassis",
     "Green Chartreuse",
@@ -436,6 +457,8 @@ export const groupFor = (s) => {
     ...Object.entries(specialties),
   ])
     if (names.some((name) => normalize(name) === k)) return category;
+  if (isPandan(k)) return "Liqueurs";
+  if (spiritStyle(k)) return "Spirits";
   for (const [pattern, category] of [
     [/\b(gin|tequila|whisky|vodka|rum|whiskey|mezcal|bourbon)$/, "Spirits"],
     [/\bliqueur$/, "Liqueurs"],
@@ -451,7 +474,20 @@ const terms = [...new Set([...known.keys(), ...aliases.keys()])]
   .sort((a, b) => b.length - a.length);
 export function recognize(text) {
   const n = clean(text);
+  if (isPandan(n))
+    return {
+      name: "Pandan liqueur",
+      category: "Liqueurs",
+      label: n === "pandan liqueur" ? "" : text,
+    };
   const brand = brandMatch(n);
+  const style = spiritStyle(n);
+  if (style && (!brand || brand.name === "Rum") && /\b(ron|rum|rhum)\b/.test(n))
+    return {
+      name: style,
+      category: "Spirits",
+      label: brand?.label || (normalize(style) === n ? "" : text),
+    };
   const found = terms.find((t) => contains(n, t));
   const specific = known.get(aliases.get(found) || found);
   if (!specific && (!brand || brand.label === "Fever-Tree")) return null;
@@ -465,6 +501,7 @@ export function recognize(text) {
       groupFor(specific) === "Mixers")
   )
     name = specific;
+  if (spiritStyle(normalize(name)) && !mayBeSpirit({}, n, "")) return null;
   return {
     name,
     label: brand && brand.label !== name ? brand.label : "",
@@ -492,6 +529,10 @@ const gives = new Map(
     "dry white wine": ["white wine"],
     "canadian whisky": ["whiskey"],
     "aged rum": ["rum"],
+    "aged rhum agricole": ["rhum agricole", "aged rum", "rum"],
+    "white rhum agricole": ["rhum agricole", "white rum", "rum"],
+    "rhum agricole": ["rum"],
+    "dry gin": ["gin"],
     cognac: ["brandy"],
     lime: ["lime juice"],
     lemon: ["lemon juice"],
@@ -505,33 +546,32 @@ export function provides(item, name) {
   return item.inStock && fits(item, name);
 }
 // A bottle can belong in a recipe even when it is waiting to be restocked.
-function fits(item, name) {
+export function fits(item, name) {
   const want = ingredientKey(name),
     have = ingredientKey(item.name);
-  if (want === have || (item.label && clean(item.label) === clean(name)))
+  const labelText = clean(item.label || "");
+  if (labelText && labelText === clean(name) && !spiritStyle(want)) return true;
+  if (
+    want === "pandan liqueur" &&
+    !["Syrups", "Mixers", "Juices"].includes(item.category) &&
+    isPandan(have + " " + labelText)
+  )
     return true;
+  if (spiritStyle(want) && !mayBeSpirit(item, have, labelText)) return false;
+  if (want === have || (labelText && labelText === clean(name))) return true;
   if (gives.get(have)?.includes(want)) return true;
   if (item.label) {
     const label = ingredientKey(item.label);
     if (label === want || gives.get(label)?.includes(want)) return true;
   }
-  if (
-    item.category === "Liqueurs" ||
-    /\b(sloe gin|liqueur|alcohol free|zero proof|non alcoholic)\b/.test(have)
-  )
-    return false;
-  return (
-    [
-      "gin",
-      "vodka",
-      "tequila",
-      "rum",
-      "whiskey",
-      "mezcal",
-      "bourbon",
-      "brandy",
-    ].includes(want) && have.endsWith(" " + want)
-  );
+  if (!mayBeSpirit(item, have, labelText)) return false;
+  const style = normalize(spiritStyle(have) || spiritStyle(labelText));
+  if (!style) return false;
+  const describes = (key) => key === want || !!gives.get(key)?.includes(want);
+  if (describes(style)) return true;
+  // Only refine a generic ingredient with a label from the same family.
+  const variant = normalize(spiritStyle(labelText));
+  return !!variant && gives.get(variant)?.includes(style) && describes(variant);
 }
 const ignore = new Set([
   "ice",
@@ -668,6 +708,14 @@ const swaps = [
     "Prosecco Cassis",
     "Prosecco can bring a softer fruit note. A dry bottle will balance the blackcurrant.",
     "Place the liqueur in a flute and add cold Prosecco slowly.",
+  ],
+  [
+    121,
+    "Dark rum",
+    "Aged rum",
+    "Aged Rum & Ginger",
+    "An aged rum brings oak and spice. This is a variation on the dark rum highball.",
+    "Pour ginger beer over ice, top with the aged rum and stir once.",
   ],
   [
     107,

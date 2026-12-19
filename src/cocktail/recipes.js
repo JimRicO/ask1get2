@@ -1,3 +1,4 @@
+import { searchTerms, relatedName } from "./families.js";
 export function measure([, qty, unit = "part"], servings = 1) {
   if (qty === null) return unit;
   const n = Number((qty * servings).toFixed(4));
@@ -35,6 +36,7 @@ export function remixDraft(recipe) {
   // recipe is a permanent record in the catalog.
   const variation = recipe.kind === "mix";
   return {
+    ...(recipe.menu ? { menu: recipe.menu } : {}),
     name: recipe.name.slice(0, 100 - suffix.length).trimEnd() + suffix,
     base: recipe.base,
     flavors: [...recipe.flavors],
@@ -75,9 +77,20 @@ export function matches(recipe, query) {
       ...recipe.flavors,
       ...recipe.ingredients.map((i) => i[0]),
       recipe.aliases,
+      recipe.menu?.venue,
+      recipe.menu?.location,
+      recipe.menu?.title,
+      recipe.menu?.listing,
     ].join(" "),
   );
-  return normalize(query)
-    .split(" ")
-    .every((word) => source.includes(word));
+  const q = normalize(query);
+  const alternative = relatedName(q);
+  if (
+    alternative &&
+    searchTerms(normalize(recipe.name)) === searchTerms(normalize(alternative))
+  )
+    return true;
+  const words = searchTerms(q) || q;
+  const indexed = searchTerms(source);
+  return words.split(" ").every((word) => indexed.includes(word));
 }

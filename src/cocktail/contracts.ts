@@ -81,7 +81,17 @@ const ingredient = z
   .refine(
     ([, n, u]) => (n === null) === (u.startsWith("To ") || u === "For foam"),
   );
+export const menuSource = z.object({
+  venue: z.string().trim().max(180),
+  location: z.string().trim().max(180),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  title: name,
+  price: z.string().trim().max(45),
+  listing: z.string().trim().max(2000),
+  url: source.optional(),
+});
 export const recipeData = z.object({
+  menu: menuSource.optional(),
   name,
   base: name,
   flavors: z.array(name).min(1).max(8),
@@ -93,6 +103,20 @@ export const recipeData = z.object({
   research: evidence.optional(),
   inspiredBy: z.object({ id: name, name }).optional().catch(undefined),
 });
+// A menu listing can have no published measures or instructions.
+export const menuCard = z.object({
+  menuOnly: z.literal(true),
+  menu: menuSource,
+  name,
+  base: z.literal("Menu"),
+  ingredients: z.array(ingredient).length(0),
+  flavors: z.tuple([z.literal("Menu")]),
+  description: z.literal(""),
+  method: z.literal(""),
+  glass: z.literal(""),
+  garnish: z.literal(""),
+});
+export const storedRecipe = z.union([menuCard, recipeData]);
 export const ingredientData = scanResult.extend({
   inStock: z.boolean(),
   research: ingredientResearch.optional(),
@@ -106,7 +130,7 @@ export const ingredientData = scanResult.extend({
     .catch(undefined),
 });
 export const searchedRecipe = recipeData
-  .omit({ inspiredBy: true })
+  .omit({ inspiredBy: true, menu: true })
   .extend({ research: evidence });
 export function parseResult(text?: string) {
   if (!text) return null;
