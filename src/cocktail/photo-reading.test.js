@@ -7,10 +7,55 @@ import {
   baseRecipe,
   photoInfo,
 } from "./photo-draft.js";
-import { journalInfo } from "./journal.js";
+import { journalInfo, journalFields } from "./journal.js";
 import { matches, remixDraft } from "./recipes.js";
 import { assess, bottleSuggestions } from "./bar.js";
-import { storedRecipe, recipeData, searchedRecipe } from "./contracts";
+import {
+  storedRecipe,
+  recipeData,
+  searchedRecipe,
+  journalData,
+  menuSource,
+  evidence,
+} from "./contracts";
+
+test("recipe and menu websites accept a domain without the protocol", () => {
+  const menu = {
+    venue: "",
+    location: "",
+    date: "2026-12-18",
+    title: "Cocktails",
+    listing: "",
+    price: "",
+  };
+  const form = journalFields();
+  expect(form).toContain('inputmode="url"');
+  expect(form).not.toContain('type="url"');
+  for (const [input, expected] of [
+    ["www.moonshinerbar.fr", "https://www.moonshinerbar.fr"],
+    [" moonshinerbar.fr ", "https://moonshinerbar.fr"],
+    ["http://example.com/menu", "https://example.com/menu"],
+    [
+      "https://example.com/drinks?lang=fr#menu",
+      "https://example.com/drinks?lang=fr#menu",
+    ],
+    ["//example.com", "https://example.com"],
+    ["   ", undefined],
+  ]) {
+    expect(journalData.parse({ link: input }).link).toBe(expected);
+    expect(menuSource.parse({ ...menu, url: input }).url).toBe(expected);
+  }
+  for (const link of [
+    "javascript:alert(1)",
+    "mailto:a@example.com",
+    "https://user:pass@example.com",
+    "not a website",
+  ]) {
+    expect(journalData.safeParse({ link }).success).toBe(false);
+    expect(menuSource.safeParse({ ...menu, url: link }).success).toBe(false);
+  }
+  expect(evidence.safeParse({ sources: ["example.com"] }).success).toBe(false);
+});
 
 const mixed = {
   kind: "cocktail",

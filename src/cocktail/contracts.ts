@@ -59,6 +59,17 @@ const source = z
       !url.password
     );
   });
+// Accept addresses as people type them. Keep external research citations strict.
+const website = z
+  .string()
+  .trim()
+  .transform((value) => {
+    if (!value) return undefined;
+    if (/^[a-z][a-z\d+.-]*:/i.test(value))
+      return value.replace(/^http:\/\//i, "https://");
+    return "https://" + value.replace(/^\/\//, "");
+  })
+  .pipe(source.optional());
 const info = z.object({
   summary: z.string().trim().max(800).default(""),
   profile: z.string().trim().min(2).max(46).optional().catch(undefined),
@@ -88,7 +99,7 @@ export const menuSource = z.object({
   title: name,
   price: z.string().trim().max(45),
   listing: z.string().trim().max(2000),
-  url: source.optional(),
+  url: website.optional(),
 });
 export const journalData = z.object({
   venue: z.string().trim().max(180).optional(),
@@ -100,7 +111,7 @@ export const journalData = z.object({
     .optional(),
   price: z.string().trim().max(45).optional(),
   origin: z.string().trim().max(250).optional(),
-  link: source.optional(),
+  link: website.optional(),
   notes: z.string().trim().max(3000).optional(),
   rating: z.number().int().min(1).max(5).optional(),
 });

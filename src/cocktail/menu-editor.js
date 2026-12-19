@@ -1,7 +1,7 @@
 import { esc, icon } from "./format.js";
 import { bindPhotoInput, preparePhoto } from "./photos.js";
 import { readPhoto, scanControls } from "./photo-draft.js";
-import { journalFields, journalValue } from "./journal.js";
+import { journalFields, journalValue, websiteField } from "./journal.js";
 import { readLines, menuRecord, menuKey, localDate } from "./menu.js";
 
 function field(name, label, value = "", max = 180, type = "text") {
@@ -63,7 +63,7 @@ export function openMenu(
         : `<section class="menu-reference"><h3>Menu reference</h3>
       ${field("venue", "Bar or restaurant", original?.venue)}
       <div class="fields">${field("location", "Location", original?.location)}${field("date", "Date", original?.date || localDate(), 10, "date")}</div>
-      ${field("link", "Menu link (optional)", original?.url, 2048, "url")}
+      ${websiteField("link", "Menu website (optional)", original?.url)}
       ${reference ? "" : '<label class="check-row" id="keep-photo" hidden><input type="checkbox" name="photo" checked> Keep a private copy of this menu photo</label>'}
      </section>`
     }
@@ -355,7 +355,7 @@ export function openMenu(
       return message(
         err.message === "duplicate"
           ? "A selection is already saved for this venue and date. Deselect it or check the name."
-          : "Check the date, names (up to 100 characters) and HTTPS menu link.",
+          : "Check the date, names (up to 100 characters) and menu website.",
       );
     }
     busy = true;
