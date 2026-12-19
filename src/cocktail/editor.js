@@ -11,7 +11,6 @@ import { normalize } from "./recipes.js";
 import { journalFields, journalValue } from "./journal.js";
 import {
   readPhoto,
-  scanControls,
   photoInfo,
   reviewMarkup,
   setupReview,
@@ -52,7 +51,6 @@ export function makeEditor(root, service) {
     <input type="file" hidden accept="image/*" id="upload">
   </div>
   <p id="read-status" role="status">${recipe && (item.id || item.ingredients) ? (item.scanSource ? "Original photo · remove to save just the text." : "Optional photo of your finished cocktail.") : "Photograph a recipe, cocktail menu or bottle. Review the details before saving."}</p>
-  ${(recipe && (item.id || item.ingredients)) || (!recipe && item.id) ? "" : scanControls()}
 </section>`;
 
   function ingredientFields(item, scan) {
@@ -502,7 +500,6 @@ export function makeEditor(root, service) {
             mode: editing ? "bottle" : "auto",
             signal,
             progress,
-            localOnly: !!form.elements.localOnly?.checked,
           });
         } catch {
           progress(
@@ -698,7 +695,6 @@ export function makeEditor(root, service) {
     editor.scrollTop = 0;
     if (scan) {
       find("#camera").focus();
-      // Let the user choose the camera, library or on-device reader before scanning.
     } else if (item.focusJournal) {
       find(".journal-fields").open = true;
       find('[name="journal-notes"]').focus();

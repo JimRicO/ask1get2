@@ -1,12 +1,14 @@
 import { test, expect } from "bun:test";
 import { parseReading, readingOptions, readingPrompt } from "./photo-reading";
 import {
+  readPhoto,
   photoDraft,
   fromText,
   proposeFormula,
   baseRecipe,
   photoInfo,
 } from "./photo-draft.js";
+import { cloudScanEnabled, setCloudScanEnabled } from "./scan-preference";
 import { journalInfo, journalFields } from "./journal.js";
 import { matches, remixDraft } from "./recipes.js";
 import { assess, bottleSuggestions } from "./bar.js";
@@ -18,6 +20,54 @@ import {
   menuSource,
   evidence,
 } from "./contracts";
+
+test("photo recognition defaults to automatic and respects each account's device preference", async () => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const data = new Map();
+  const storage = {
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => data.set(key, value),
+    removeItem: (key) => data.delete(key),
+  };
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: storage,
+  });
+  try {
+    const calls = [];
+    const service = {
+      userId: "a",
+      scan: async (_, mode) => {
+        calls.push(mode);
+        return { kind: "bottle", name: "Peychaud's bitters" };
+      },
+    };
+    const scan = () =>
+      readPhoto(
+        { jpeg: "sample" },
+        {
+          service,
+          signal: new AbortController().signal,
+          mode: "bottle",
+          progress: () => {},
+        },
+      );
+    expect((await scan()).name).toBe("Peychaud's bitters");
+    setCloudScanEnabled("a", false);
+    expect(cloudScanEnabled("b")).toBe(true);
+    expect(await scan()).toBeNull();
+    setCloudScanEnabled("a", true);
+    expect((await scan()).kind).toBe("bottle");
+    storage.getItem = () => {
+      throw new Error("Storage unavailable");
+    };
+    expect(await scan()).toBeNull();
+    expect(calls).toEqual(["bottle", "bottle"]);
+  } finally {
+    if (original) Object.defineProperty(globalThis, "localStorage", original);
+    else delete globalThis.localStorage;
+  }
+});
 
 test("recipe and menu websites accept a domain without the protocol", () => {
   const menu = {

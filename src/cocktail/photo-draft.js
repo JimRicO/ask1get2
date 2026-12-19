@@ -1,3 +1,4 @@
+import { cloudScanEnabled } from "./scan-preference";
 import { measures } from "./contracts";
 import { recognize, ingredientKey, fits, assess } from "./bar.js";
 import { normalize, measure } from "./recipes.js";
@@ -173,15 +174,9 @@ export function fromText(text, mode = "auto") {
   };
 }
 
-export function scanControls() {
-  return '<div class="read-mode"><p class="helper">Wine Cellar AI reads photos in multiple languages. Your notes stay private.</p><label class="check-row"><input type="checkbox" name="localOnly"> Read on this device only (limited languages)</label></div>';
-}
-export async function readPhoto(
-  prepared,
-  { service, mode, signal, progress, localOnly },
-) {
+export async function readPhoto(prepared, { service, mode, signal, progress }) {
   signal.throwIfAborted();
-  if (!localOnly && service.scan) {
+  if (service.scan && cloudScanEnabled(service.userId)) {
     progress("Identifying the photo and its language…");
     let result;
     try {

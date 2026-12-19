@@ -1,6 +1,6 @@
 import { esc, icon } from "./format.js";
 import { bindPhotoInput, preparePhoto } from "./photos.js";
-import { readPhoto, scanControls } from "./photo-draft.js";
+import { readPhoto } from "./photo-draft.js";
 import { journalFields, journalValue, websiteField } from "./journal.js";
 import { readLines, menuRecord, menuKey, localDate } from "./menu.js";
 
@@ -50,7 +50,6 @@ export function openMenu(
        <input type="file" accept="image/*" capture="environment" hidden id="capture"><input id="upload" type="file" accept="image/*" hidden>
        <div class="tool-row"><button type="button" class="secondary" id="menu-camera">${icon("camera")}Scan page</button><button type="button" class="text-icon" id="menu-photo">Choose photo</button></div>
        <p class="helper">Scan one page or column at a time. Check names, prices and line breaks.</p>
-       ${scanControls()}
        <img id="menu-preview" alt="Menu page" hidden>
        <div role="status" class="scan-status"></div>
      </section>
@@ -261,7 +260,6 @@ export function openMenu(
             service,
             mode: food ? "food" : "menu",
             signal: owner.signal,
-            localOnly: form.elements.localOnly.checked,
             progress: (text) => {
               if (active() && id === scanId) status.textContent = text;
             },

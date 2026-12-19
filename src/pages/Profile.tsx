@@ -3,6 +3,11 @@ import { useNavigate } from "@/lib/router-compat";
 import { supabase } from "@/integrations/supabase/client";
 import Layout from "@/components/Layout";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import {
+  cloudScanEnabled,
+  setCloudScanEnabled,
+} from "@/cocktail/scan-preference";
 import { User, LogOut, Play } from "lucide-react";
 import { toast } from "sonner";
 import { Session } from "@supabase/supabase-js";
@@ -11,6 +16,45 @@ const wineVirtueLogo = wineVirtueLogoAsset.url;
 import { Link } from "@tanstack/react-router";
 import SommelierVoicePicker from "@/components/SommelierVoicePicker";
 import SommelierBehaviorPicker from "@/components/SommelierBehaviorPicker";
+
+function CocktailScanner({ userId }: { userId: string }) {
+  const [enabled, setEnabled] = useState(() => cloudScanEnabled(userId));
+  function change(next: boolean) {
+    try {
+      setCloudScanEnabled(userId, next);
+      setEnabled(next);
+    } catch {
+      toast.error("Couldn’t save the scanner preference on this device.");
+    }
+  }
+
+  return (
+    <div className="flex items-center justify-between gap-4 rounded-xl border border-border bg-card p-5">
+      <div>
+        <label
+          htmlFor="cocktail-scan-ai"
+          className="font-serif text-xl text-primary"
+        >
+          AI for cocktail scans
+        </label>
+        <p
+          id="cocktail-scan-help"
+          className="mt-1 text-sm text-muted-foreground"
+        >
+          {enabled
+            ? "Send photos for multilingual recognition of bottles, recipes and menus."
+            : "Read printed text on this device only. Bottle identification is off."}
+        </p>
+      </div>
+      <Switch
+        id="cocktail-scan-ai"
+        aria-describedby="cocktail-scan-help"
+        checked={enabled}
+        onCheckedChange={change}
+      />
+    </div>
+  );
+}
 
 const Profile = () => {
   const navigate = useNavigate();
@@ -173,6 +217,9 @@ But on what? Wine, poetry, or virtue, as you wish."
             </div>
             <SommelierVoicePicker />
             <SommelierBehaviorPicker />
+            {session && (
+              <CocktailScanner key={session.user.id} userId={session.user.id} />
+            )}
           </div>
         </div>
       </div>
