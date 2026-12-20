@@ -130,6 +130,8 @@ export const units = [
   "oz",
   "dash",
   "drop",
+  "splash",
+  "cup",
   "tsp",
   "tbsp",
   "bar spoon",

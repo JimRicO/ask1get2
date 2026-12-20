@@ -33,8 +33,8 @@ export function lookup(
     <div class="form-title"><h2 id="formTitle">${wine ? "From my cellar" : "Find a recipe"}</h2>
     <button type="button" class="circle close" aria-label="Close search">${icon("close")}</button></div>
     <div class="form-content">
-      <label class="field">${wine ? "Search in-stock wines" : "Cocktail name"}
-      <input type="search" name="query" placeholder="${wine ? "Name, vintage or style" : "Try a Paper Plane"}" maxlength="100" autocomplete="off" ${wine ? "" : "required"}></label>
+      <label class="field">${wine ? "Search in-stock wines" : "Cocktail, spirit or brand"}
+      <input type="search" name="query" placeholder="${wine ? "Name, vintage or style" : "Try a Paper Plane or orange liqueur"}" maxlength="100" autocomplete="off" ${wine ? "" : "required"}></label>
       <p class="helper">${wine ? "Pick a wine to add a copy to your bar. Wine Cellar stock stays unchanged." : "Open a result to check its ingredients and source before saving."}</p>
       ${wine ? "" : '<div class="lookup-result library-result" aria-live="polite"></div>'}
       <div class="${wine ? "lookup-result" : "discovery"} remote-result" role="status">${wine ? "Loading your wines…" : ""}</div>

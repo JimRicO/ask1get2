@@ -9,6 +9,7 @@ export function measure([, qty, unit = "part"], servings = 1) {
     : String(n);
   const plurals = {
     dash: "dashes",
+    splash: "splashes",
     leaf: "leaves",
     ml: "ml",
     cl: "cl",

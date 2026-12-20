@@ -3,6 +3,7 @@ import { useRouter } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import {
+  readCocktailDB,
   researchCocktail,
   scanCocktailLabel,
 } from "@/lib/cocktail-ai.functions";
@@ -22,6 +23,7 @@ export default function Cocktail() {
   const clean = useServerFn(removeWineBackground);
   const scan = useServerFn(scanCocktailLabel);
   const research = useServerFn(researchCocktail);
+  const catalogue = useServerFn(readCocktailDB);
   const [account, setAccount] = useState<string>();
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -70,6 +72,11 @@ export default function Cocktail() {
             (await clean({ data: { imageUrl } })).processedImage,
           scan: (photo, mode = "auto", locale = navigator.language) =>
             scan({ data: { photo, mode, locale } }),
+          cocktailDB: (data, signal) => {
+            if (getSommelierPrefs().research === "off")
+              return Promise.reject(new Error("Online search is off"));
+            return catalogue({ data, signal });
+          },
           webPolicy: () => getSommelierPrefs().research,
           autoResearch: () => shouldResearch(getSommelierPrefs()),
           autoPhotos: () => getSommelierPrefs().research !== "off",
@@ -126,7 +133,7 @@ export default function Cocktail() {
       urls.forEach((url) => URL.revokeObjectURL(url));
       setReady(false);
     };
-  }, [account, router, research, scan, clean]);
+  }, [account, router, research, scan, clean, catalogue]);
   return (
     <>
       {!ready && (

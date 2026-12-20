@@ -1,3 +1,4 @@
+import type { CocktailDBRequest } from "./contracts";
 import type { cocktailStore } from "./store";
 type Storage = ReturnType<typeof cocktailStore>;
 type Services = Storage & {
@@ -16,6 +17,10 @@ type Services = Storage & {
       withPhoto?: boolean;
       photoOnly?: boolean;
     },
+  ) => Promise<unknown>;
+  cocktailDB: (
+    request: CocktailDBRequest,
+    signal: AbortSignal,
   ) => Promise<unknown>;
   webPolicy: () => "auto" | "ask" | "off";
   autoResearch: () => boolean;

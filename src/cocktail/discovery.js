@@ -3,6 +3,11 @@ import { measure, normalize, remixDraft } from "./recipes.js";
 import { assess, fits } from "./bar.js";
 import { relatedName } from "./families.js";
 import { searchOnline, fetchRecipe, bottleQuery } from "./online.js";
+import {
+  databaseLink,
+  searchCocktailDB,
+  fetchCocktailDB,
+} from "./cocktail-db.js";
 
 const credit = (url) =>
   `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(new URL(url).hostname.replace(/^www\./, ""))} ↗</a>`;
@@ -23,7 +28,7 @@ export function recipePreview(
   container.innerHTML = `<div class="online-detail">
     <h3>${esc(record.name)}</h3>
     ${record.research?.summary ? `<p class="helper">${esc(record.research.summary)}</p>` : ""}
-    <div class="web-inventory">${availability(match)}</div>
+    <div class="web-inventory">${bottle && !match.rows.some((r) => r.selected) ? "Related recipe · Check the bottle listed below.<br>" : ""}${availability(match)}</div>
     <ul>${record.ingredients.map((row) => `<li><span>${esc(row[0])}</span><b>${esc(measure(row))}</b></li>`).join("")}</ul>
     <p>${esc(record.method)}</p>
     <small>${esc([record.glass, record.garnish].filter(Boolean).join(" · "))}</small>
@@ -133,26 +138,32 @@ export function discovery(service, launch, signal) {
     const hint = alt
       ? `<p class="helper">Possible match · <b>${esc(alt)}</b>. You can also search for “${esc(term)}”.</p>`
       : "";
-    const label = bottle
-      ? "Find more with " + term
-      : "Search online for “" + term + "”";
+    const direct = !bottle && databaseLink(term);
+    const label = direct
+      ? "Open in Cocktail DB"
+      : bottle
+        ? "Find more with " + term
+        : "Search online for “" + term + "”";
     el.innerHTML =
       hint +
       (policy === "off"
         ? '<p class="helper">Online search is off in Profile. You can still use the saved collection.</p>'
         : `<div class="tool-row"><button type="button" class="text-icon" data-online>${icon("search")}${esc(label)}</button></div>
-     <div class="online-status" role="status"></div><div class="online-list"></div>
+     <div class="catalogues"></div>
      <button type="button" class="text-icon wider-web" hidden>Search the wider web</button><div class="extra-result"></div>`);
     if (policy === "off") return;
     const button = el.querySelector("[data-online]"),
-      result = el.querySelector(".online-list"),
-      status = el.querySelector(".online-status"),
+      results = el.querySelector(".catalogues"),
       extra = el.querySelector(".extra-result"),
       wide = el.querySelector(".wider-web");
     const options = { stock, bottle, launch, menu };
     function rowFor(row) {
       const box = document.createElement("details");
-      box.innerHTML = `<summary><strong>${esc(row.name)}</strong><span>${row.swap ? esc(row.swap) + "<br>" : ""}${availability(row.match)}</span>${icon("down")}</summary><div class="web-body"></div>`;
+      const db = row.section === "recipes";
+      const summary = db
+        ? "View ingredients and measures"
+        : (row.swap ? esc(row.swap) + "<br>" : "") + availability(row.match);
+      box.innerHTML = `<summary><strong>${esc(row.name)}</strong><span>${summary}</span>${icon("down")}</summary><div class="web-body"></div>`;
       const details = box.querySelector(".web-body");
       let loading = false,
         done = false;
@@ -161,10 +172,20 @@ export function discovery(service, launch, signal) {
         loading = true;
         details.textContent = "Loading measures…";
         try {
-          const draft = await fetchRecipe(row, bottle, active);
+          const draft = db
+            ? await fetchCocktailDB(row, active, service.cocktailDB)
+            : await fetchRecipe(row, bottle, active);
           if (!live()) return;
-          if (draft) recipePreview(details, draft, options);
-          else
+          if (draft) {
+            if (db) {
+              const match = assess(draft, stock, bottle);
+              box.querySelector("summary span").innerHTML =
+                bottle && !match.rows.some((r) => r.selected)
+                  ? "Related recipe"
+                  : availability(match);
+            }
+            recipePreview(details, draft, options);
+          } else
             details.innerHTML = `<p>Check the original for the complete measures. ${credit(row.url)}</p>`;
           done = true;
         } catch {
@@ -176,39 +197,77 @@ export function discovery(service, launch, signal) {
       };
       return box;
     }
+    // Render each source as it settles so a slow or unavailable source
+    // never blocks the other one. Keep distinct published formulas separate.
+    async function showSource(name, lookup) {
+      const section = document.createElement("section");
+      section.className = "online-source";
+      section.innerHTML =
+        '<div class="online-status" role="status"></div><div class="online-list"></div>';
+      results.append(section);
+      const status = section.querySelector(".online-status");
+      const list = section.querySelector(".online-list");
+      status.textContent = "Checking " + name + "…";
+      try {
+        const { rows, collection, partial } = await lookup();
+        if (!live()) return;
+        if (!rows.length) {
+          status.textContent = partial
+            ? name + " is partially unavailable."
+            : "No matches at " + name + ".";
+          return;
+        }
+        const title = collection
+          ? `<a href="${esc(collection.url)}" target="_blank" rel="noopener noreferrer">${esc(name)} · ${esc(collection.name)} ↗</a>`
+          : esc(name);
+        status.innerHTML =
+          title +
+          " · " +
+          rows.length +
+          (rows.length === 1 ? " recipe" : " recipes") +
+          (partial ? " · Partial results" : "");
+        list.replaceChildren(...rows.slice(0, 6).map(rowFor));
+        if (rows.length > 6) {
+          const more = document.createElement("button");
+          more.type = "button";
+          more.className = "text-icon";
+          more.textContent = "Show " + (rows.length - 6) + " more from " + name;
+          more.onclick = () => {
+            const next = rows.slice(6).map(rowFor);
+            list.append(...next);
+            more.remove();
+            next[0].querySelector("summary").focus({ preventScroll: true });
+          };
+          section.append(more);
+        }
+        return true;
+      } catch {
+        if (live())
+          status.textContent = name + " is unavailable. Try again later.";
+      }
+    }
     button.onclick = async () => {
       clearTimeout(timer);
       if (!live() || button.disabled) return;
       button.disabled = true;
-      status.textContent = "Checking the online cocktail catalogue…";
-      result.replaceChildren();
-      try {
-        const rows = await searchOnline({
-          query: term,
-          bottle,
-          stock,
-          signal: active,
-        });
-        if (!live()) return;
-        status.textContent = rows.length
-          ? "24cocktails · " +
-            rows.length +
-            " online " +
-            (rows.length === 1 ? "match" : "matches")
-          : count && !dialog
-            ? "No additional matches at 24cocktails. See the collection below."
-            : "No matching recipe at 24cocktails.";
-        result.replaceChildren(...rows.map(rowFor));
-        if (rows.length) button.hidden = true;
-      } catch {
-        if (live())
-          status.textContent =
-            "Catalogue unavailable. Try again or use the recipes already here.";
-      } finally {
-        if (live()) {
-          button.disabled = false;
-          wide.hidden = false;
-        }
+      results.replaceChildren();
+      const request = { query: term, bottle, stock, signal: active };
+      const searches = [
+        showSource("Cocktail DB", () =>
+          searchCocktailDB(request, service.cocktailDB),
+        ),
+      ];
+      if (!direct)
+        searches.push(
+          showSource("24cocktails", async () => ({
+            rows: await searchOnline(request),
+          })),
+        );
+      const found = await Promise.all(searches);
+      if (live()) {
+        button.disabled = false;
+        button.hidden = found.some(Boolean);
+        wide.hidden = !!direct;
       }
     };
     // Preserve the existing explicit, search-grounded Wine Cellar lookup as a fallback.

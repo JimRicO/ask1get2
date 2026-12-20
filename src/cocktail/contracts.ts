@@ -1,6 +1,21 @@
 import { productPhoto } from "./bottle-search";
 import { z } from "zod";
 
+// Only public catalogue identifiers cross this boundary. No search text or inventory.
+export const cocktailDBInput = z.union([
+  z.object({ section: z.literal("index") }).strict(),
+  z
+    .object({
+      section: z.enum(["recipes", "spirits", "brands"]),
+      slug: z
+        .string()
+        .max(140)
+        .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+    })
+    .strict(),
+]);
+export type CocktailDBRequest = z.infer<typeof cocktailDBInput>;
+
 export const ingredientGroups = [
   "Spirits",
   "Liqueurs",
@@ -19,6 +34,8 @@ export const measures = [
   "oz",
   "dash",
   "drop",
+  "splash",
+  "cup",
   "tsp",
   "tbsp",
   "bar spoon",

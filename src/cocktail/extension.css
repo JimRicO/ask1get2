@@ -1322,6 +1322,17 @@
   margin: 0.5rem 0 0.9rem;
   color: var(--sub);
 }
+.online-source details[open] summary span,
+.online-source .web-body .online-detail > h3 {
+  display: none;
+}
+.online-source + .online-source {
+  margin-top: 1.25rem;
+}
+.online-source .online-status a {
+  color: var(--accent);
+  text-underline-offset: 0.2em;
+}
 .online-list {
   display: grid;
   gap: 0.7rem;
