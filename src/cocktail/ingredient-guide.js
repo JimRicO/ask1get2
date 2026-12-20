@@ -130,8 +130,8 @@ export function createEnricher(
     if (!item || !lookupNeeded(item)) return null;
     const auto = service.autoResearch();
     const photoOnly = !!item.research || !auto;
-    const named =
-      !!item.label?.trim() || (!!item.photo && /\s/.test(item.name));
+    // Some scans put the entire product (even a one-word brand) in name.
+    const named = !!item.label?.trim() || !!item.photo;
     const withPhoto =
       (service.autoPhotos?.() ?? auto) &&
       (named || auto) &&

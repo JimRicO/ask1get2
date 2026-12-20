@@ -113,6 +113,8 @@ function Section({ label, children }) {
     </section>
   );
 }
+const BottleArt = React.lazy(() => import("./bottle-art.jsx"));
+
 function Glass({ item }) {
   const Icon = item.wine_name
     ? Wine
@@ -123,12 +125,21 @@ function Glass({ item }) {
         : item.glass?.includes("Rocks")
           ? GlassWater
           : Martini;
-  return item.cleanThumb?.startsWith("data:image/jpeg;base64,") ? (
-    <img className="thumb" src={item.cleanThumb} alt="" />
-  ) : (
+  const fallback = (
     <span className="thumb" aria-hidden="true">
       <Icon size={23} strokeWidth={1.5} />
     </span>
+  );
+  if (item.photoMode === "scan") return fallback;
+  const clean = item.cleanThumb?.startsWith("data:image/jpeg;base64,") && (
+    <img className="thumb" src={item.cleanThumb} alt="" />
+  );
+  if (item.kind !== "ingredient" || item.photoMode === "clean")
+    return clean || fallback;
+  return (
+    <React.Suspense fallback={fallback}>
+      <BottleArt item={item} fallback={clean || fallback} />
+    </React.Suspense>
   );
 }
 function Detail({ item, close, user }) {

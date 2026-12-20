@@ -530,7 +530,8 @@ const branded = [
 ];
 const compact = (s) =>
   normalize(s || "")
-    .replace(/\s*\b\d+(?:\s+\d+)?\s*(?:ml|cl|l|oz)$/, "")
+    .replace(/\bdistilled (?=(?:london )?dry gin\b)/g, "")
+    .replace(/\s*\b\d+(?:\s+\d+)?\s*(?:ml|cl|l|fl oz|oz|litres?|liters?)$/, "")
     .replaceAll(" ", "");
 const brands = new Map();
 for (const [file, base, aliases, flavor, tip] of [...branded, ...labels]) {
@@ -588,6 +589,9 @@ const typeFamilies = [
   ["coffee liqueur", "kahlua"],
   ["triple sec", "cointreau", "orange liqueur"],
   ["bitters", "angostura bitters"],
+  ["bitters", "orange bitters"],
+  ["bitters", "peychaud s bitters"],
+  ["cocktail foamer", "foamer", "foaming agent", "cocktail foam"],
   [
     "liqueur",
     "baileys",
@@ -646,15 +650,39 @@ function local(file, profile, tip, exact, product = false) {
     product,
   };
 }
+function matchesStyle(base, key, name, label) {
+  // Recipe matching folds blanco and reposado into "tequila". A product
+  // image must also agree with the edition written on the bottle.
+  if (base === "tequila" && normalize(name) !== "tequila") {
+    const edition = (s) =>
+      normalize(s).replace(/\b(silver|plata)\b/g, "blanco");
+    const style = edition(name)
+      .replace(/\btequila\b/g, "")
+      .trim();
+    const stated = edition(label).match(
+      /\b(extra anejo|anejo|reposado|blanco|cristalino|gold)\b/,
+    );
+    return !!stated && stated[0] === style;
+  }
+  return (
+    key === base ||
+    typeFamilies.some((f) => f.includes(key) && f.includes(base))
+  );
+}
+
 export function guideFor({ name = "", label = "" }) {
   const key = styleOf(name);
-  const sameName = !label || !name || compact(label) === compact(name);
-  const found = brands.get(compact(label || name));
+  const maker = compact(label),
+    type = compact(name);
+  const sameName = !maker || !type || maker === type;
+  // A scan may split the maker and edition between the two fields.
+  // Check the full identity first (e.g. Angostura + Orange bitters).
+  const combined =
+    !sameName && (brands.get(maker + type) || brands.get(type + maker));
+  const found = combined || brands.get(maker || type);
   if (
     found &&
-    (sameName ||
-      key === found.base ||
-      typeFamilies.some((f) => f.includes(key) && f.includes(found.base)))
+    (combined || sameName || matchesStyle(found.base, key, name, label))
   ) {
     return local(found.file, found.profile, found.tip, true, true);
   }
@@ -689,7 +717,16 @@ export function searchTerm({ name, label = "" }) {
   if (!brand) return type;
   const contains = (a, b) =>
     (" " + normalize(a) + " ").includes(" " + normalize(b) + " ");
-  if (!type || contains(brand, type) || compact(brand).endsWith(compact(type)))
+  // Don't append parts of the style already present in a longer label.
+  const terms = new Set(normalize(brand).split(" "));
+  if (
+    !type ||
+    contains(brand, type) ||
+    compact(brand).endsWith(compact(type)) ||
+    normalize(type)
+      .split(" ")
+      .every((term) => terms.has(term))
+  )
     return brand;
   return contains(type, brand) ? type : brand + " " + type;
 }

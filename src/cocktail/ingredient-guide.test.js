@@ -14,7 +14,7 @@ import {
   thumbnail,
 } from "./ingredient-guide.js";
 import { ingredientData } from "./contracts";
-import { matchProduct } from "./bottle-search";
+import { matchProduct, findBottle } from "./bottle-search";
 
 const bottle = (label = "", name = "Gin") => ({
   id: "b1",
@@ -327,6 +327,31 @@ test("only matching catalog and product image domains are accepted", () => {
 test("existing bar scans use the matching edition on first render and keep the private fallback", () => {
   const photo = "https://example.org/private.jpg";
   for (const [label, name, file] of [
+    ["Herradura Añejo Tequila", "Añejo tequila", "herradura-anejo"],
+    [
+      "Bombay Sapphire Distilled London Dry Gin",
+      "London dry gin",
+      "bombay-sapphire",
+    ],
+    ["Fee Brothers Fee Foam", "Cocktail foamer", "fee-foam"],
+    ["Angostura orange bitters", "Orange bitters", "angostura-orange"],
+    [
+      "Peychaud's Aromatic Cocktail Bitters",
+      "Peychaud's bitters",
+      "peychauds-aromatic",
+    ],
+    ["Reyka Small Batch Vodka", "Vodka", "reyka-vodka"],
+    ["Herradura", "Anejo tequila", "herradura-anejo"],
+    ["Herradura Añejo", "Añejo tequila", "herradura-anejo"],
+    ["Herradura Tequila Añejo", "Tequila", "herradura-anejo"],
+    ["Angostura", "Orange bitters", "angostura-orange"],
+    ["Angostura", "Angostura bitters", "angostura-aromatic"],
+    [
+      "Peychaud’s Aromatic Cocktail Bitters 5 fl oz",
+      "Bitters",
+      "peychauds-aromatic",
+    ],
+    ["Reyka", "Vodka", "reyka-vodka"],
     ["Dolin Rouge Vermouth de Chambéry", "Sweet vermouth", "dolin-rouge"],
     ["Dolin Vermouth de Chambery Rouge 750ml", "Red vermouth", "dolin-rouge"],
     ["Select Aperitivo Pilla", "Aperitivo", "select-aperitivo"],
@@ -519,4 +544,97 @@ test("opting out while a catalog match is pending prevents a write", async () =>
   photos = false;
   await next();
   expect(writes).toBe(0);
+});
+
+test("a different flavor, spirit or special release keeps the user's scan", () => {
+  for (const [label, name] of [
+    ["Angostura Cocoa Bitters", "Orange bitters"],
+    ["Herradura Legend Añejo Tequila", "Añejo tequila"],
+    ["Herradura Extra Añejo", "Tequila"],
+    ["Herradura Añejo", "Reposado tequila"],
+    ["Bombay Sapphire East", "Gin"],
+    ["Peychaud’s Barrel Aged Bitters", "Peychaud's bitters"],
+    ["Fee Brothers Orange Bitters", "Cocktail foamer"],
+    ["Reyka Rhubarb Cosmopolitan", "Vodka"],
+  ]) {
+    const item = { ...bottle(label, name), photo: "scan.jpg" };
+    expect(pictureFor(item).src).toBe(item.photo);
+  }
+});
+
+test("catalog lookup handles style wording, missing categories and sizes without mixing editions", () => {
+  const check = (title, query) => matchProduct([{ ...sample, title }], query);
+  expect(
+    searchTerm(
+      bottle("Peychaud’s Aromatic Cocktail Bitters", "Peychaud's bitters"),
+    ),
+  ).toBe("Peychaud’s Aromatic Cocktail Bitters");
+  expect(
+    check("Fords London Dry Gin 750ml", "Ford's Distilled London Dry Gin"),
+  ).not.toBeNull();
+  expect(
+    check("Herradura Anejo 700ml", "Herradura Añejo Tequila"),
+  ).not.toBeNull();
+  expect(check("Herradura Anejo Rum", "Herradura Añejo Tequila")).toBeNull();
+  expect(check("Herradura Legend Anejo", "Herradura Añejo Tequila")).toBeNull();
+  expect(
+    check("Angostura Orange Bitters 4 fl. oz", "Angostura Orange Bitters"),
+  ).not.toBeNull();
+  expect(
+    check("Angostura Aromatic Bitters", "Angostura Orange Bitters"),
+  ).toBeNull();
+  expect(
+    check("Peychaud’s Barrel Aged Bitters", "Peychaud's Bitters"),
+  ).toBeNull();
+});
+
+test("a shorter catalog retry still verifies the entire requested bottle", async () => {
+  const previous = globalThis.fetch;
+  const searched = [];
+  globalThis.fetch = async (url) => {
+    const term = url.searchParams.get("q");
+    searched.push(term);
+    const products = [{ ...sample, title: "Tanqueray London Dry Gin" }];
+    if (term === "tanqueray flor") products.push(sample);
+    return Response.json({ resources: { results: { products } } });
+  };
+  try {
+    const photo = await findBottle(
+      "Tanqueray Flor de Sevilla Gin",
+      "Tanqueray Flor de Sevilla",
+    );
+    expect(searched).toContain("Tanqueray Flor de Sevilla");
+    expect(searched).toContain("tanqueray flor");
+    expect(photo?.title).toBe(sample.title);
+    expect(await findBottle("Tanqueray Flor de Sevilla 10 Gin")).toBeNull();
+  } finally {
+    globalThis.fetch = previous;
+  }
+});
+
+test("a one-word name on an existing scan gets a catalog check without a label", async () => {
+  const item = { ...bottle("", "Sipsmith"), photo: "private.jpg" };
+  const queries = [];
+  const enrich = createEnricher(
+    {
+      autoPhotos: () => true,
+      autoResearch: () => false,
+      async research(kind, query, options) {
+        queries.push([query, options]);
+        return null;
+      },
+    },
+    () => [item],
+    () => {},
+    new AbortController().signal,
+  );
+  enrich([item]);
+  await next();
+  expect(queries).toEqual([
+    [
+      "Sipsmith",
+      { automatic: true, photoOnly: true, withPhoto: true, label: "" },
+    ],
+  ]);
+  expect(pictureFor(item).src).toBe(item.photo);
 });

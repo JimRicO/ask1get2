@@ -9,6 +9,7 @@ const internationalCatalogs = [
     origin: "https://www.drydockliquor.co.za",
     path: "/s/files/1/0052/3966/8834/",
   },
+  { origin: "https://www.cocktailemporium.com", path: "/s/files/1/0169/1062/" },
 ] as const;
 const usCatalogs = [
   {
@@ -17,6 +18,7 @@ const usCatalogs = [
   },
   { origin: "https://greenegrapewine.com", path: "/s/files/1/0591/7786/1291/" },
   { origin: "https://uptownspirits.com", path: "/s/files/1/0704/7007/4644/" },
+  { origin: "https://www.delmesaliquor.com", path: "/s/files/1/1277/3667/" },
 ] as const;
 const catalogs = [...internationalCatalogs, ...usCatalogs];
 const photoPath = /^(?:products|files)\/[a-z0-9_%.+~-]+\.(?:png|jpe?g|webp)$/i;
@@ -79,7 +81,11 @@ const words = (text: string) =>
       .toLowerCase()
       .normalize("NFD")
       .replace(/[\u0300-\u036f’']/g, "")
-      .replace(/\b\d+(?:[.,]\d+)?\s*(?:ml|cl|l|lt|oz|litres?|liters?)\b/g, "")
+      .replace(
+        /\b\d+(?:[.,]\d+)?\s*(?:ml|cl|l|lt|(?:fl\.?\s*)?oz|litres?|liters?)\b/g,
+        "",
+      )
+      .replace(/\bdistilled\s+(?=(?:london\s+)?dry\s+gin\b)/g, "")
       .replace(/\baperitivo\b/g, "aperitif")
       .replace(/\band\b/g, " ")
       .replace(/\bwhisky\b/g, "whiskey")
@@ -95,10 +101,24 @@ const same = (a: string[], b: string[]) =>
 // field. Never discard an age, color, flavor or other edition identifier.
 function corresponds(product: string[], requested: string[], brand: string[]) {
   if (same(requested, product)) return true;
-  if (brand.length < 2 || !brand.some((w) => !categoryWords.has(w)))
-    return false;
-  if (!same(brand, product)) return false;
-  return requested.every((w) => brand.includes(w) || categoryWords.has(w));
+  // Some stores omit the type ("Maker Añejo" vs "Maker Añejo Tequila").
+  // Require two identifying words and never swap one category for another.
+  const identity = (tokens: string[]) =>
+    tokens.filter((w) => !categoryWords.has(w));
+  const wanted = identity(requested);
+  if (wanted.length >= 2 && same(wanted, product)) return true;
+  if (
+    requested.length >= 2 &&
+    same(requested, identity(product)) &&
+    product.length === requested.length + 1
+  )
+    return true;
+  return (
+    brand.length >= 2 &&
+    identity(brand).length > 0 &&
+    same(brand, product) &&
+    requested.every((w) => brand.includes(w) || categoryWords.has(w))
+  );
 }
 
 export function matchProduct(
@@ -159,30 +179,45 @@ async function searchCatalog(
   signal: AbortSignal,
 ) {
   const url = new URL("/search/suggest.json", origin);
-  // The scan already separates maker and edition from the mixing style.
-  // Avoid searches like "Dolin Rouge Vermouth de Chambéry Sweet vermouth".
-  url.searchParams.set("q", label?.trim() || query);
+  // A long OCR label can bury the correct result. Retry a shorter search
+  // within this store's original time budget. Verify against the full input.
+  const full = label?.trim() || query;
+  const terms = words(full);
+  const searches = [full];
+  if (terms.length >= 4) {
+    const short = terms
+      .filter((t) => !categoryWords.has(t))
+      .slice(0, 2)
+      .join(" ");
+    if (short.length >= 3) searches.push(short);
+  }
   url.searchParams.set("resources[type]", "product");
   url.searchParams.set("resources[limit]", "8");
-  try {
-    const result = await fetch(url, {
-      headers: { accept: "application/json" },
-      redirect: "error",
-      signal,
-    });
-    if (!result.ok) return null;
-    const body = (await result.json()) as {
-      resources?: { results?: { products?: unknown } };
-    };
-    return matchProduct(
-      body?.resources?.results?.products,
-      query,
-      label,
-      origin,
-    );
-  } catch {
-    return null;
+  for (const term of searches) {
+    if (signal.aborted) return null;
+    url.searchParams.set("q", term);
+    try {
+      const result = await fetch(url, {
+        headers: { accept: "application/json" },
+        redirect: "error",
+        signal,
+      });
+      if (!result.ok) return null;
+      const body = (await result.json()) as {
+        resources?: { results?: { products?: unknown } };
+      };
+      const photo = matchProduct(
+        body?.resources?.results?.products,
+        query,
+        label,
+        origin,
+      );
+      if (photo) return photo;
+    } catch {
+      return null;
+    }
   }
+  return null;
 }
 
 export async function findBottle(query: string, label?: string) {

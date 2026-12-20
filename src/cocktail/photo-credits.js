@@ -1,5 +1,23 @@
 // Product sources and attribution for bundled reference thumbnails.
 export const photoCredits = {
+  "herradura-anejo": {
+    credit: "Tequila Herradura",
+    source: "https://www.herradura.com/our-products/",
+  },
+  "reyka-vodka": { credit: "Reyka", source: "https://reyka.com/vodka" },
+  "fee-foam": {
+    credit: "Fee Brothers",
+    source: "https://www.feebrothers.com/product/fee-foam/",
+  },
+  "angostura-orange": {
+    credit: "Angostura",
+    source: "https://angosturabitters.com/portfolio/orange-bitters/",
+  },
+  "peychauds-aromatic": {
+    credit: "Buffalo Trace Distillery",
+    source:
+      "https://shop.buffalotracedistillery.com/collections/mixology/products/peychaud-s-bitters-5-oz",
+  },
   "dolin-rouge": {
     credit: "Dolin",
     source: "https://www.dolin.fr/produits/vermouth-rouge/",

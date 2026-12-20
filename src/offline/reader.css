@@ -208,6 +208,11 @@ p {
   place-items: center;
   flex: none;
 }
+.thumb.product {
+  object-fit: contain;
+  padding: 3px;
+  background: #f7eddf;
+}
 .text {
   flex: 1;
   min-width: 0;

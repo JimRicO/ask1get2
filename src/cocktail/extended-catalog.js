@@ -1,6 +1,16 @@
 // A style can have a representative photo and a guide even without a product match.
 // Use a scan in preference to these examples.
 export const styles = {
+  "cocktail foamer": [
+    "fee-foam",
+    "Light · Foamy",
+    "Shake with the other ingredients to give a sour a fine layer of foam.",
+  ],
+  "peychaud s bitters": [
+    "peychauds-aromatic",
+    "Anise · Spice",
+    "Add a few dashes to a Sazerac or a Vieux Carré.",
+  ],
   aperitivo: [
     "select-aperitivo",
     "Bittersweet · Herbal",
@@ -254,6 +264,32 @@ export const styles = {
 // Match complete names only. In particular, distinguish rum punches from spirits,
 // and retain variant words such as 12, Rye, VSOP, Extra Dry and Diamante.
 export const labels = [
+  [
+    "herradura-anejo",
+    "tequila",
+    "Herradura Añejo|Herradura Tequila Añejo|Tequila Herradura Añejo",
+    "Oak · Agave",
+  ],
+  [
+    "reyka-vodka",
+    "vodka",
+    "Reyka|Reyka Small Batch|Reyka Icelandic|Reyka Small Batch Icelandic|Reyka Icelandic Small Batch",
+  ],
+  [
+    "fee-foam",
+    "cocktail foamer",
+    "Fee Brothers Fee Foam|Fee Brothers Fee Foam Cocktail Foamer|Fee Foam|Fee Foam Fee Brothers|Fee Brothers Foam Solution",
+  ],
+  [
+    "angostura-orange",
+    "orange bitters",
+    "Angostura Orange Bitters|Angostura Orange|Angostura Orange Cocktail Bitters",
+  ],
+  [
+    "peychauds-aromatic",
+    "peychaud s bitters",
+    "Peychaud's|Peychaud's Bitters|Peychaud's Bitter|Peychaud's Aromatic Bitters|Peychaud's Aromatic Cocktail Bitters|Peychaud's Cocktail Bitters",
+  ],
   [
     "artisan-planteur",
     "rum punch",
