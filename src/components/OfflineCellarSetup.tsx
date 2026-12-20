@@ -10,11 +10,22 @@ import {
   setOfflineOwner,
 } from "@/lib/offline-cellar";
 import { syncLibrary } from "@/lib/offline-sync";
+import {
+  getInstallState,
+  getServerInstallState,
+  requestInstall,
+  subscribeInstall,
+  type InstallHelp,
+} from "@/lib/install-prompt";
 
-type InstallEvent = Event & { prompt(): Promise<void> };
+const INSTALL_HELP: Record<InstallHelp, string> = {
+  ios: "Open in Safari, tap Share, then Add to Home Screen.",
+  "mac-safari": "In Safari, choose File, then Add to Dock.",
+  menu: "Open your browser menu and choose Install app or Add to Home screen.",
+  retry: "Installation did not start. Tap Install to try again.",
+};
+
 type Status = {
-  install?: InstallEvent;
-  installed?: boolean;
   active?: boolean;
   sync?: "loading" | "ready" | "error";
 };
@@ -58,21 +69,6 @@ export function OfflineCellarSetup() {
     let disposed = false;
     let account: string | undefined;
     let pending: number | undefined;
-    const standalone = window.matchMedia("(display-mode: standalone)");
-    function installed() {
-      publish({ installed: true, install: undefined });
-    }
-    function install(event: Event) {
-      event.preventDefault();
-      publish({ install: event as InstallEvent });
-    }
-    if (
-      standalone.matches ||
-      (navigator as Navigator & { standalone?: boolean }).standalone
-    )
-      installed();
-    window.addEventListener("beforeinstallprompt", install);
-    window.addEventListener("appinstalled", installed);
     // The old worker may still be controlling this tab during an upgrade.
     // Only report readiness when the controlling worker can serve its copy.
     function checkWorker() {
@@ -151,8 +147,6 @@ export function OfflineCellarSetup() {
         checkWorker,
       );
       window.removeEventListener("online", schedule);
-      window.removeEventListener("appinstalled", installed);
-      window.removeEventListener("beforeinstallprompt", install);
     };
   }, []);
   if (online || !active) return null;
@@ -174,29 +168,17 @@ export function OfflineCellarSetup() {
 }
 
 export function InstallApp() {
-  const { installed, install, active, sync } = useSyncExternalStore(
+  const { active, sync } = useSyncExternalStore(
     subscribe,
     () => device,
     () => device,
   );
-  const [how, setHow] = useState(false);
+  const { installed, busy, help } = useSyncExternalStore(
+    subscribeInstall,
+    getInstallState,
+    getServerInstallState,
+  );
   const online = useOnline();
-  const apple =
-    typeof navigator !== "undefined" &&
-    (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
-      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
-  async function prompt() {
-    if (!install) {
-      setHow(!how);
-      return;
-    }
-    publish({ install: undefined });
-    try {
-      await install.prompt();
-    } catch {
-      setHow(true);
-    }
-  }
   return (
     <section className="space-y-3 rounded-xl border border-border bg-card p-5">
       <div className="flex items-center gap-3">
@@ -233,18 +215,18 @@ export function InstallApp() {
       {!installed && (
         <button
           type="button"
-          onClick={prompt}
-          className="inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+          aria-label="Install Wine & Virtue"
+          disabled={busy}
+          onClick={() => void requestInstall()}
+          className="inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
         >
-          <Download size={16} />
-          Install Wine &amp; Virtue
+          <Download size={16} aria-hidden />
+          Install
         </button>
       )}
-      {!installed && how && (
-        <p className="text-sm" role="status">
-          {apple
-            ? "Open in Safari and choose Share → Add to Home Screen → Add."
-            : "In your browser menu, choose Install app or Add to Home screen, then Install. If unavailable, open this site in Chrome or Edge."}
+      {!installed && help && (
+        <p className="text-sm text-muted-foreground" role="status">
+          {INSTALL_HELP[help]}
         </p>
       )}
     </section>

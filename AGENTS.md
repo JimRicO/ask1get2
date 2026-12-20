@@ -9,3 +9,4 @@
 - Keep offline inventory in account-keyed IndexedDB snapshots and clear it on sign-out; only public code and client-rendered shells belong in the service worker cache, never auth, API data or private audio.
 - Apply EXIF orientation and bounded image sizing in the shared upload normalizer before storage, including AI-cleaned output; never infer a photo's orientation.
 - Keep restaurant list validation in a shared browser-safe schema without silently truncating extracted rows.
+- Capture the browser install prompt in the module-level store in src/lib/install-prompt.ts, never in a component effect, so the event survives navigation and has one listener.
