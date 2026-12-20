@@ -31,6 +31,7 @@ import {
   groupFor,
   provides,
   bottleSuggestions,
+  bottleSearch,
 } from "./bar.js";
 import { esc, icon, photoURL } from "./format.js";
 import { makeEditor } from "./editor.js";
@@ -675,10 +676,9 @@ export function mount(root, service, collection) {
   function barView() {
     const el = $("#inventory");
     const q = normalize(search.value);
+    const matchesSearch = bottleSearch(q);
     const selected = stock.filter(
-      (i) =>
-        (!stockGroup || i.category === stockGroup) &&
-        normalize([i.name, i.category, i.label].join(" ")).includes(q),
+      (i) => (!stockGroup || i.category === stockGroup) && matchesSearch(i),
     );
     enrich(stock);
     const categories = Object.keys(groups).filter((g) =>

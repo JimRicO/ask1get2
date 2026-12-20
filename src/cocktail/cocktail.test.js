@@ -1,6 +1,7 @@
 import { test, expect } from "bun:test";
 import {
   assess,
+  bottleSearch,
   rank,
   groupFor,
   recognize,
@@ -24,6 +25,33 @@ import {
 } from "./contracts";
 import { references } from "./lookup.js";
 import { bindPhotoInput } from "./photos.js";
+
+test("My Bar finds whisky and whiskey across labels, ingredients and styles", () => {
+  const stock = [
+    {
+      name: "Tennessee whiskey",
+      label: "Jack Daniel's Old No. 7 Tennessee Sour Mash Whiskey",
+    },
+    { name: "Rye whiskey", label: "Canadian Club 100% Rye" },
+    { name: "Single malt", label: "Glenfiddich 12 Year Old Scotch Whisky" },
+    { name: "Canadian whisky", label: "Crown Royal", inStock: false },
+    { name: "Bourbon", label: "Maker's Mark" },
+    { name: "Scotch" },
+    { name: "Coffee liqueur", label: "Kahlúa", category: "Liqueurs" },
+    { name: "Gin", label: "Bombay Sapphire" },
+  ];
+  const find = (query) => stock.filter(bottleSearch(query));
+  for (const query of ["Whiskey", "  WHISKY  ", "wHiSkEy"])
+    expect(find(query)).toEqual(stock.slice(0, 6));
+  expect(find("rye whisky")).toEqual([stock[1]]);
+  expect(find("Scotch whiskey")).toEqual([stock[2], stock[5]]);
+  expect(find("Crown whiskey")).toEqual([stock[3]]);
+  expect(find("whiskey gin")).toEqual([]);
+  expect(find("kahlua")).toEqual([stock[6]]);
+  expect(find("Liqueurs")).toEqual([stock[6]]);
+  expect(find("Jack Dan")).toEqual([stock[0]]);
+  expect(find("")).toEqual(stock);
+});
 
 test("camera and gallery selections survive shadow DOM event cleanup and allow retries", async () => {
   const file = new File(["bottle"], "label.jpg", { type: "image/jpeg" });

@@ -20,6 +20,7 @@ import {
   readCatalog,
 } from "../lib/offline-cellar";
 import { formatRack } from "../lib/rackLabel";
+import { bottleSearch } from "../cocktail/bar.js";
 import { measure, normalize, slug } from "../cocktail/recipes.js";
 import { classics } from "../cocktail/reference.js";
 import { published } from "../cocktail/published.js";
@@ -338,22 +339,24 @@ function Library({ user, cellar, bar, catalog }) {
   const search = normalize(query);
   const found = !search
     ? rows
-    : rows.filter((item) =>
-        normalize(
-          join(
-            title(item),
-            info(item),
-            item.vintage_year,
-            places(item).join(" "),
-            grapes(item),
-            item.base,
-            item.name,
-            item.ingredients?.map((line) => line[0]).join(" "),
-            item.menu?.listing,
-            item.journal?.origin,
-          ),
-        ).includes(search),
-      );
+    : tab === "bar"
+      ? rows.filter(bottleSearch(search))
+      : rows.filter((item) =>
+          normalize(
+            join(
+              title(item),
+              info(item),
+              item.vintage_year,
+              places(item).join(" "),
+              grapes(item),
+              item.base,
+              item.name,
+              item.ingredients?.map((line) => line[0]).join(" "),
+              item.menu?.listing,
+              item.journal?.origin,
+            ),
+          ).includes(search),
+        );
   const saved = wine ? cellar : bar;
   function close() {
     if (fromList.current) return history.back();

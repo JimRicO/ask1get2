@@ -1,5 +1,5 @@
 import { normalize } from "./recipes.js";
-import { spiritStyle, mayBeSpirit, isPandan } from "./families.js";
+import { spiritStyle, mayBeSpirit, isPandan, searchTerms } from "./families.js";
 
 export const groups = {
   Spirits: [
@@ -550,6 +550,22 @@ const gives = new Map(
     cucumber: ["cucumber juice"],
   }),
 );
+// Search the saved label and ingredient without changing either. A bottle
+// listed as just Scotch or Bourbon still belongs in a whiskey search.
+export function bottleSearch(query) {
+  const literal = normalize(query);
+  const words = (searchTerms(literal) || literal).split(" ");
+  return (item) => {
+    const text = normalize([item.name, item.category, item.label].join(" "));
+    if (text.includes(literal)) return true;
+    const indexed = searchTerms(text);
+    return words.every(
+      (word) =>
+        indexed.includes(word) || (word === "whiskey" && fits(item, "Whiskey")),
+    );
+  };
+}
+
 export function provides(item, name) {
   return item.inStock && fits(item, name);
 }
