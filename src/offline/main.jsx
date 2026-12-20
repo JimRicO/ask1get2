@@ -132,7 +132,7 @@ function Glass({ item }) {
   );
   if (item.photoMode === "scan") return fallback;
   const clean = item.cleanThumb?.startsWith("data:image/jpeg;base64,") && (
-    <img className="thumb" src={item.cleanThumb} alt="" />
+    <img className="thumb product" src={item.cleanThumb} alt="" />
   );
   if (item.kind !== "ingredient" || item.photoMode === "clean")
     return clean || fallback;

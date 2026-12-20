@@ -1,6 +1,8 @@
+import { bottleCutter } from "./bottle-cutout.js";
 import { guideFor, quickNames } from "./ingredient-catalog.js";
 import {
   createEnricher,
+  createCutoutQueue,
   thumbnail,
   onPhotoError,
   profileFor,
@@ -116,9 +118,36 @@ export function mount(root, service, collection) {
   }
   let signature = "",
     changes = 0;
-  root.addEventListener("error", onPhotoError, { capture: true, signal });
+  const needCutout = createCutoutQueue({
+    cut: bottleCutter(signal),
+    save: service.saveCutout,
+    getStock: () => stock,
+    signal,
+    notify(item, cleanThumb) {
+      item.cleanThumb = cleanThumb;
+      changes++;
+      editor.dispatchEvent(
+        new CustomEvent("ingredient-cutout", {
+          detail: { id: item.id, cleanThumb },
+        }),
+      );
+      if (page === "bar") barView();
+      if (item === selectedBottle()) intro();
+    },
+  });
+  root.addEventListener(
+    "error",
+    (e) =>
+      onPhotoError(e, (id, src) => {
+        needCutout(
+          stock.find((row) => row.id === id),
+          src,
+        );
+      }),
+    { capture: true, signal },
+  );
   const enrich = createEnricher(
-    service,
+    { ...service, needCutout },
     () => stock,
     (item, research) => {
       item.research = research;
@@ -284,6 +313,7 @@ export function mount(root, service, collection) {
           x.research?.summary,
           x.research?.profile,
           x.photoMode,
+          !!x.cleanThumb,
           x.research?.thumbnail?.url,
         ]),
       );
@@ -314,6 +344,8 @@ export function mount(root, service, collection) {
   async function commit(op) {
     const previous =
       op.kind === "ingredient" && stock.find((i) => i.id === op.id);
+    if (previous?.cleanThumb && op.image === undefined && !op.data.cleanThumb)
+      op.data.cleanThumb = previous.cleanThumb;
     if (
       previous?.research &&
       previous.name === op.data.name &&

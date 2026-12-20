@@ -70,6 +70,21 @@ for (const file of [
 }
 copyFileSync("node_modules/tesseract.js/LICENSE.md", reader + "/LICENSE.txt");
 
+// Downloaded by the bottle worker only when there is no usable pack shot.
+// The model and the single-threaded runtime are served from our own origin.
+const cutout = "public/cocktail-assets/cutout-v1";
+mkdirSync(cutout, { recursive: true });
+for (const [from, to] of [
+  ["@rmbg/model-u2netp/u2netp.onnx", "u2netp.onnx"],
+  ["onnxruntime-web/dist/ort.wasm.bundle.min.mjs", "runtime.js"],
+  [
+    "onnxruntime-web/dist/ort-wasm-simd-threaded.wasm",
+    "ort-wasm-simd-threaded.wasm",
+  ],
+]) {
+  copyFileSync("node_modules/" + from, cutout + "/" + to);
+}
+
 export default defineConfig({
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).

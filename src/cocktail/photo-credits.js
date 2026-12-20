@@ -1,5 +1,15 @@
 // Product sources and attribution for bundled reference thumbnails.
 export const photoCredits = {
+  "vin-de-constance": {
+    credit: "Klein Constantia",
+    source: "https://www.kleinconstantia.com/product/vin-de-constance-2019/",
+  },
+  "davinci-cane": {
+    credit: "DaVinci Gourmet",
+    source:
+      "https://davincigourmet.com/products/davinci-gourmet-classic-cane-sugar-syrup-40737384100610",
+    paper: true,
+  },
   "herradura-anejo": {
     credit: "Tequila Herradura",
     source: "https://www.herradura.com/our-products/",

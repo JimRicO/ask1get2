@@ -1,6 +1,11 @@
 // A style can have a representative photo and a guide even without a product match.
 // Use a scan in preference to these examples.
 export const styles = {
+  "dessert wine": [
+    "vin-de-constance",
+    "Honey · Stone fruit",
+    "Try a small pour with citrus and sparkling water.",
+  ],
   "cocktail foamer": [
     "fee-foam",
     "Light · Foamy",
@@ -264,6 +269,16 @@ export const styles = {
 // Match complete names only. In particular, distinguish rum punches from spirits,
 // and retain variant words such as 12, Rye, VSOP, Extra Dry and Diamante.
 export const labels = [
+  [
+    "vin-de-constance",
+    "dessert wine",
+    "Klein Constantia Vin de Constance|Klein Constantia Vin de Constance Natural Sweet Wine|Vin de Constance Klein Constantia|Vin de Constance Natural Sweet Wine Klein Constantia|Vin de Constance",
+  ],
+  [
+    "davinci-cane",
+    "simple syrup",
+    "DaVinci Gourmet Cane Sugar Classic Syrup|DaVinci Gourmet Classic Cane Sugar Syrup|DaVinci Gourmet Cane Sugar Syrup|DaVinci Gourmet Cane Sugar|DaVinci Gourmet Classic Cane Sugar|DaVinci Gourmet Classic Syrup Cane Sugar|DaVinci Classic Cane Sugar Syrup",
+  ],
   [
     "herradura-anejo",
     "tequila",

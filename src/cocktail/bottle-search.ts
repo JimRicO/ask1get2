@@ -20,7 +20,14 @@ const usCatalogs = [
   { origin: "https://uptownspirits.com", path: "/s/files/1/0704/7007/4644/" },
   { origin: "https://www.delmesaliquor.com", path: "/s/files/1/1277/3667/" },
 ] as const;
-const catalogs = [...internationalCatalogs, ...usCatalogs];
+const producers = [
+  {
+    maker: /\bda\s*vinci\s+gourmet\b/i,
+    origin: "https://davincigourmet.com",
+    path: "/s/files/1/0774/6813/9813/",
+  },
+] as const;
+const catalogs = [...internationalCatalogs, ...usCatalogs, ...producers];
 const photoPath = /^(?:products|files)\/[a-z0-9_%.+~-]+\.(?:png|jpe?g|webp)$/i;
 const pagePath = /^\/products\/[a-z0-9-]+$/i;
 
@@ -74,6 +81,7 @@ const categoryWords = new Set([
   "liqueur",
   "bitters",
   "wine",
+  "syrup",
 ]);
 const words = (text: string) =>
   (
@@ -86,6 +94,7 @@ const words = (text: string) =>
         "",
       )
       .replace(/\bdistilled\s+(?=(?:london\s+)?dry\s+gin\b)/g, "")
+      .replace(/\bda\s+vinci\b/g, "davinci")
       .replace(/\baperitivo\b/g, "aperitif")
       .replace(/\band\b/g, " ")
       .replace(/\bwhisky\b/g, "whiskey")
@@ -181,7 +190,10 @@ async function searchCatalog(
   const url = new URL("/search/suggest.json", origin);
   // A long OCR label can bury the correct result. Retry a shorter search
   // within this store's original time budget. Verify against the full input.
-  const full = label?.trim() || query;
+  const producer = producers.find((p) => p.origin === origin);
+  const full =
+    (producer ? query.replace(producer.maker, "").trim() : label?.trim()) ||
+    query;
   const terms = words(full);
   const searches = [full];
   if (terms.length >= 4) {
@@ -222,6 +234,18 @@ async function searchCatalog(
 
 export async function findBottle(query: string, label?: string) {
   if (query.length < 3) return null;
+  // Search the maker by product/edition first, while still checking both
+  // the maker and the full product name in the returned record.
+  const producer = producers.find((p) => p.maker.test(query));
+  if (producer) {
+    const direct = await searchCatalog(
+      producer.origin,
+      query,
+      label,
+      AbortSignal.timeout(4000),
+    );
+    if (direct) return direct;
+  }
   // Give each group a separate budget so a slow store can't starve
   // the others. Stop after the first group with a verified match.
   for (const group of [usCatalogs, internationalCatalogs]) {

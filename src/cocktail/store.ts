@@ -158,20 +158,51 @@ export function cocktailStore(
     const research = saved.research
       ? { ...saved.research, thumbnail: result.thumbnail }
       : result;
-    const payload = { ...saved, research };
-    const { data, error } = await client
+    return saveMetadata(item, saved, { ...saved, research });
+  }
+
+  async function saveCutout(
+    item: { id: string; revision: number },
+    preview: string,
+  ) {
+    const saved = ingredientData.parse(item);
+    const path = paths.get(item.id);
+    if (
+      !path ||
+      !own(path) ||
+      saved.cleanThumb ||
+      saved.photoMode === "scan" ||
+      saved.photoMode === "clean"
+    )
+      return false;
+    const payload = ingredientData.parse({ ...saved, cleanThumb: preview });
+    if (!payload.cleanThumb) return false;
+    return saveMetadata(item, saved, payload, path);
+  }
+
+  // A background task may only fill in a missing field. Check for
+  // simultaneous catalog or cutout writes in other tabs as well as edits.
+  async function saveMetadata(
+    item: { id: string; revision: number },
+    saved: ReturnType<typeof ingredientData.parse>,
+    payload: ReturnType<typeof ingredientData.parse>,
+    path?: string,
+  ) {
+    let update = client
       .from("cocktail_entries")
       .update({ payload })
       .eq("user_id", userId)
       .eq("kind", "ingredient")
       .eq("id", item.id)
-      .eq("revision", item.revision)
-      .is(
+      .eq("revision", item.revision);
+    if (path) update = update.eq("photo_path", path);
+    if (!saved.cleanThumb) update = update.is("payload->cleanThumb", null);
+    if (!saved.research?.thumbnail)
+      update = update.is(
         saved.research ? "payload->research->thumbnail" : "payload->research",
         null,
-      )
-      .select("*")
-      .maybeSingle();
+      );
+    const { data, error } = await update.select("*").maybeSingle();
     if (!error && data) {
       barSync.invalidate(userId);
       await changeBarSnapshot(userId, data);
@@ -221,5 +252,14 @@ export function cocktailStore(
       throw Error("Couldn’t open this card. Try again.");
     return "data:image/png;base64," + data.card_png;
   }
-  return { userId, list, change, wines, catalog, card, saveResearch };
+  return {
+    userId,
+    list,
+    change,
+    wines,
+    catalog,
+    card,
+    saveResearch,
+    saveCutout,
+  };
 }

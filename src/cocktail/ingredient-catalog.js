@@ -482,7 +482,7 @@ const branded = [
   [
     "jack-daniels",
     "whiskey",
-    "Jack Daniel's|Jack Daniel's Old No 7|Jack Daniels Tennessee",
+    "Jack Daniel's|Jack Daniel's Old No 7|Jack Daniels Tennessee|Jack Daniel's Old No 7 Tennessee|Jack Daniel’s Old No 7 Tennessee Sour Mash|Jack Daniel's Old No 7 Brand Tennessee Sour Mash|Jack Daniel's Old No 7 Black Label|Jack Daniel's Tennessee Sour Mash",
   ],
   [
     "johnnie-walker-black",
@@ -532,6 +532,7 @@ const compact = (s) =>
   normalize(s || "")
     .replace(/\bdistilled (?=(?:london )?dry gin\b)/g, "")
     .replace(/\s*\b\d+(?:\s+\d+)?\s*(?:ml|cl|l|fl oz|oz|litres?|liters?)$/, "")
+    .replace(/\bwhisky\b/g, "whiskey")
     .replaceAll(" ", "");
 const brands = new Map();
 for (const [file, base, aliases, flavor, tip] of [...branded, ...labels]) {
@@ -618,6 +619,12 @@ const styleAliases = new Map(
     rhum: "rum",
     "rhum epice": "spiced rum",
     "canadian whisky": "canadian whiskey",
+    "tennessee sour mash whiskey": "tennessee whiskey",
+    "tennessee whisky": "tennessee whiskey",
+    "cane sugar syrup": "simple syrup",
+    "cane syrup": "simple syrup",
+    "natural sweet wine": "dessert wine",
+    "sweet wine": "dessert wine",
     "rye whisky": "rye whiskey",
     "tequila cristalino": "cristalino tequila",
     "liqueur de pandan": "pandan liqueur",

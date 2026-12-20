@@ -10,9 +10,11 @@ import {
 import {
   pictureFor,
   createEnricher,
+  createCutoutQueue,
   guidePanel,
   thumbnail,
 } from "./ingredient-guide.js";
+import { subject } from "./bottle-cutout.js";
 import { ingredientData } from "./contracts";
 import { matchProduct, findBottle } from "./bottle-search";
 
@@ -327,6 +329,36 @@ test("only matching catalog and product image domains are accepted", () => {
 test("existing bar scans use the matching edition on first render and keep the private fallback", () => {
   const photo = "https://example.org/private.jpg";
   for (const [label, name, file] of [
+    [
+      "Klein Constantia Vin de Constance Natural Sweet Wine",
+      "Dessert wine",
+      "vin-de-constance",
+    ],
+    [
+      "DaVinci Gourmet Cane Sugar Classic Syrup",
+      "Cane sugar syrup",
+      "davinci-cane",
+    ],
+    [
+      "Jack Daniel's Old No. 7 Tennessee Sour Mash Whiskey",
+      "Tennessee whiskey",
+      "jack-daniels",
+    ],
+    [
+      "Jack Daniel’s Old No 7 Tennessee Whiskey 750 ml",
+      "Whiskey",
+      "jack-daniels",
+    ],
+    [
+      "DaVinci Gourmet Classic Cane Sugar Syrup",
+      "Simple syrup",
+      "davinci-cane",
+    ],
+    [
+      "Klein Constantia Vin de Constance",
+      "Natural sweet wine",
+      "vin-de-constance",
+    ],
     ["Herradura Añejo Tequila", "Añejo tequila", "herradura-anejo"],
     [
       "Bombay Sapphire Distilled London Dry Gin",
@@ -548,6 +580,9 @@ test("opting out while a catalog match is pending prevents a write", async () =>
 
 test("a different flavor, spirit or special release keeps the user's scan", () => {
   for (const [label, name] of [
+    ["Klein Constantia Sauvignon Blanc", "Dessert wine"],
+    ["Jack Daniel’s Old No. 7 Single Barrel", "Whiskey"],
+    ["DaVinci Gourmet Cane Sugar Free Syrup", "Cane sugar syrup"],
     ["Angostura Cocoa Bitters", "Orange bitters"],
     ["Herradura Legend Añejo Tequila", "Añejo tequila"],
     ["Herradura Extra Añejo", "Tequila"],
@@ -637,4 +672,185 @@ test("a one-word name on an existing scan gets a catalog check without a label",
     ],
   ]);
   expect(pictureFor(item).src).toBe(item.photo);
+});
+
+test("unmatched scans are cut out once each, after lookup, even with prior notes or an empty catalog", async () => {
+  const a = { ...bottle("Unknown reserve"), photo: "private-a" };
+  const b = {
+    ...a,
+    id: "b",
+    photo: "private-b",
+    research: { summary: "Keep", sources: ["https://example.org"] },
+  };
+  const rows = [
+    a,
+    b,
+    { ...a, id: "other", label: "Tanqueray", photo: "known" },
+    { ...a, id: "generic", name: "Gin", label: "", photo: "generic" },
+    { ...a, id: "manual", photoMode: "scan" },
+    { ...a, id: "custom", cleanThumb: "kept" },
+    { ...a, id: "no-photo", photo: undefined },
+  ];
+  const signal = new AbortController().signal;
+  const log = [];
+  const needCutout = createCutoutQueue({
+    signal,
+    getStock: () => rows,
+    async cut(photo) {
+      log.push("cut " + photo);
+      return "clean " + photo;
+    },
+    async save() {
+      return true;
+    },
+    notify(row, clean) {
+      row.cleanThumb = clean;
+    },
+  });
+  const enrich = createEnricher(
+    {
+      autoResearch: () => false,
+      autoPhotos: () => true,
+      needCutout,
+      async research(kind, term) {
+        log.push("lookup " + term);
+        throw Error("unavailable");
+      },
+    },
+    () => rows,
+    () => {},
+    signal,
+  );
+  enrich(rows);
+  enrich(rows);
+  await next();
+  enrich(rows);
+  await next();
+  expect(log.filter((x) => x.startsWith("cut ")).sort()).toEqual([
+    "cut generic",
+    "cut private-a",
+    "cut private-b",
+  ]);
+  expect(log.indexOf("cut private-a")).toBeGreaterThan(
+    log.indexOf("lookup Unknown reserve Gin"),
+  );
+  expect(pictureFor(a).src).toBe("clean private-a");
+  expect(pictureFor(b).src).toBe("clean private-b");
+  expect(thumbnail(a)).toContain('data-fallback="private-a"');
+  expect(b.research.summary).toBe("Keep");
+  expect(pictureFor({ ...a, photoMode: "scan" }).src).toBe("private-a");
+  expect(pictureFor({ ...a, label: "Tanqueray" }).product).toBe(true);
+  expect(pictureFor({ ...a, research: found }).src).toBe(found.thumbnail.url);
+});
+test("a stale cutout cannot replace a changed, manually selected or deleted bottle", async () => {
+  for (const change of [
+    "rename",
+    "delete",
+    "signout",
+    "photo",
+    "choice",
+    "catalog",
+  ]) {
+    const row = { ...bottle("Unknown"), photo: "private" };
+    const controller = new AbortController(),
+      rows = [row];
+    let resolve,
+      writes = 0;
+    const queue = createCutoutQueue({
+      signal: controller.signal,
+      getStock: () => rows,
+      cut: () => new Promise((r) => (resolve = r)),
+      save: () => ++writes,
+      notify: () => ++writes,
+    });
+    queue(row);
+    await next();
+    if (change === "rename") row.label = "Different";
+    if (change === "delete") rows.length = 0;
+    if (change === "signout") controller.abort();
+    if (change === "photo") row.photo = "replacement";
+    if (change === "choice") row.photoMode = "scan";
+    if (change === "catalog") row.research = found;
+    resolve("thumbnail");
+    await next();
+    expect(writes).toBe(0);
+  }
+});
+test("catalog download failures use the scan only for the current image, preserving its credit", async () => {
+  const row = {
+    ...bottle("Tanqueray Flor de Sevilla"),
+    photo: "scan",
+    research: found,
+  };
+  let cuts = 0;
+  const queue = createCutoutQueue({
+    getStock: () => [row],
+    signal: new AbortController().signal,
+    cut: () => {
+      cuts++;
+      return "cutout";
+    },
+    save: () => true,
+    notify: (row, src) => {
+      row.cleanThumb = src;
+    },
+  });
+  queue(row);
+  queue(row, "old-link");
+  await next();
+  expect(cuts).toBe(0);
+  queue(row, found.thumbnail.url);
+  queue(row, found.thumbnail.url);
+  await next();
+  expect(cuts).toBe(1);
+  expect(thumbnail(row)).toContain('data-fallback="cutout"');
+  expect(pictureFor(row).source).toBe(found.thumbnail.source);
+  expect(row.photo).toBe("scan");
+});
+test("an empty or full mask is rejected and a detached background spot is dropped", () => {
+  const input = new Float32Array(320 * 320);
+  expect(subject(input)).toBeNull();
+  expect(subject(input.fill(1))).toBeNull();
+  input.fill(0);
+  for (let y = 15; y < 315; y++) input.fill(1, y * 320 + 120, y * 320 + 190);
+  input[25] = 1;
+  input.fill(0, 80 * 320 + 132, 80 * 320 + 142);
+  const result = subject(input);
+  expect(result.width).toBe(70);
+  expect(result.height).toBe(300);
+  expect(result.alpha[25]).toBe(0);
+  expect(result.alpha[80 * 320 + 136]).toBe(255);
+});
+
+test("unbundled syrups search the producer first and still require the right flavor and edition", async () => {
+  const fetcher = globalThis.fetch;
+  const calls = [];
+  const entry = {
+    vendor: "DaVinci Gourmet",
+    title: "Classic Lime Syrup",
+    image:
+      "https://cdn.shopify.com/s/files/1/0774/6813/9813/files/lime.jpg?v=123",
+    url: "/products/davinci-gourmet-classic-lime-syrup",
+  };
+  globalThis.fetch = async (url) => {
+    calls.push([url.origin, url.searchParams.get("q")]);
+    const products = [
+      { ...entry, title: "Sugar Free Lime Syrup" },
+      { ...entry, title: "Classic Lemon Syrup" },
+      entry,
+    ];
+    return Response.json({ resources: { results: { products } } });
+  };
+  try {
+    const match = await findBottle("Da Vinci Gourmet Classic Lime Syrup");
+    expect(calls).toEqual([
+      ["https://davincigourmet.com", "Classic Lime Syrup"],
+    ]);
+    expect(match?.title).toBe(entry.title);
+    expect(
+      matchProduct([entry], "DaVinci Gourmet Classic Lime Syrup"),
+    ).toBeNull();
+  } finally {
+    globalThis.fetch = fetcher;
+  }
 });

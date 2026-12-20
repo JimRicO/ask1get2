@@ -63,7 +63,7 @@ export function makeEditor(root, service) {
     </div>
     <datalist id="names">${list(options)}</datalist>
     ${input("label", "Brand or bottle name " + note("Optional"), item.label, "Hendrick’s, house blend…")}
-    ${service.autoPhotos?.() ? '<p class="helper">My bar checks product catalogs by bottle name after saving. Your original photo stays private.</p>' : ""}
+    ${service.autoPhotos?.() ? '<p class="helper">My bar looks up the bottle by name after saving. If there’s no match, it removes the background on this device. Your original stays private.</p>' : ""}
     <div class="research-block">
       <button class="text-icon" type="button" id="research">${icon("search")}Research on the web</button>
       <div id="research-info" role="status">${references(item.research)}</div>
@@ -340,6 +340,22 @@ export function makeEditor(root, service) {
           }
         }
       };
+      editor.addEventListener(
+        "ingredient-cutout",
+        (e) => {
+          if (
+            id !== e.detail.id ||
+            !editor.open ||
+            !form.isConnected ||
+            image !== undefined ||
+            cleanThumb
+          )
+            return;
+          cleanThumb = e.detail.cleanThumb;
+          showGuide();
+        },
+        { signal: handlers.signal },
+      );
       editor.addEventListener(
         "ingredient-research",
         (e) => {

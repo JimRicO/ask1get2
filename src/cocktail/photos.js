@@ -43,14 +43,20 @@ export async function preparePhoto(file) {
   }
 }
 
-// Clean only on request. Never send a private storage URL to the image service.
-export async function cleanedThumbnail(source, clean, signal) {
+// Shared by the on-device cutout and the explicitly requested cellar tool.
+// Only the browser ever receives the private signed URL.
+export async function readScan(source, signal) {
   const original = await fetch(source, { signal, cache: "no-store" });
   if (!original.ok) throw Error("Photo not available");
   const input = await preparePhoto(
     new File([await original.blob()], "scan.jpg", { type: "image/jpeg" }),
   );
   signal.throwIfAborted();
+  return input;
+}
+
+export async function cleanedThumbnail(source, clean, signal) {
+  const input = await readScan(source, signal);
   const output = await clean(input.jpeg);
   signal.throwIfAborted();
   if (

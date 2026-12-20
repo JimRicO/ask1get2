@@ -351,3 +351,56 @@ test("photo recipes reload with their owner-scoped image and journal, including 
     "eq." + owner,
   );
 });
+
+test("automatic cleanup saves a small copy on the original account and photo without changing its revision or research", async () => {
+  const { store, requests } = fixture();
+  const id = crypto.randomUUID(),
+    kind = "ingredient";
+  const data = {
+    name: "Whiskey",
+    label: "Unknown",
+    inStock: true,
+    category: "Spirits",
+    research: { summary: "Keep", sources: ["https://example.org/"] },
+  };
+  const preview = "data:image/jpeg;base64,/9j/2Q==";
+  const item = await store.change({
+    kind,
+    id,
+    revision: 0,
+    data,
+    image: preview,
+  });
+  expect(await store.saveCutout(item, "malformed")).toBe(false);
+  expect(await store.saveCutout({ ...item, photoMode: "scan" }, preview)).toBe(
+    false,
+  );
+  expect(await store.saveCutout(item, preview)).toBe(true);
+  const update = requests.at(-1);
+  expect(update.kind).toBe("PATCH");
+  expect(update.query).toMatchObject({
+    "payload->cleanThumb": "is.null",
+    "payload->research->thumbnail": "is.null",
+    user_id: "eq." + owner,
+    revision: "eq.1",
+    id: "eq." + id,
+    kind: "eq.ingredient",
+  });
+  expect(update.query.photo_path).toStartWith("eq." + owner + "/");
+  const restored = (await store.list())[0];
+  expect(restored.photo).toBe(item.photo);
+  expect(restored.cleanThumb).toBe(preview);
+  expect(restored.photoMode).toBeUndefined();
+  expect(restored.research).toEqual(data.research);
+  expect(restored.revision).toBe(1);
+  expect(await store.saveCutout(restored, preview)).toBe(false);
+  await store.change({
+    kind,
+    id,
+    revision: 1,
+    data: { ...data, label: "Replacement" },
+    image: null,
+  });
+  expect(await store.saveCutout(item, preview)).toBe(false);
+  expect((await store.list())[0].cleanThumb).toBeUndefined();
+});
