@@ -122,7 +122,18 @@ async function readPage(path: string) {
   }
 }
 
-export function catalogue(read = readPage) {
+export function catalogue(load = readPage) {
+  // Retry a transient timeout once. Malformed pages and rejected paths
+  // must never generate a second request.
+  async function read(path: string) {
+    try {
+      return await load(path);
+    } catch (error) {
+      if (!(error instanceof Error) || error.name !== "TimeoutError")
+        throw error;
+      return load(path);
+    }
+  }
   // Share recent public directory reads, including in-flight requests. Never
   // cache a user's search, bar, account or the HTML of a recipe.
   const lists = new Map<string, { until: number; value: Promise<Link[]> }>();

@@ -199,22 +199,35 @@ export function discovery(service, launch, signal) {
     }
     // Render each source as it settles so a slow or unavailable source
     // never blocks the other one. Keep distinct published formulas separate.
-    async function showSource(name, lookup) {
-      const section = document.createElement("section");
+    async function showSource(
+      name,
+      lookup,
+      section = document.createElement("section"),
+    ) {
       section.className = "online-source";
       section.innerHTML =
         '<div class="online-status" role="status"></div><div class="online-list"></div>';
-      results.append(section);
+      if (!section.parentNode) results.append(section);
       const status = section.querySelector(".online-status");
       const list = section.querySelector(".online-list");
+      const unavailable = () => {
+        status.textContent = name + " is unavailable right now. ";
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "text-icon";
+        retry.textContent = "Retry " + name;
+        retry.onclick = () => {
+          if (live()) void showSource(name, lookup, section);
+        };
+        status.append(retry);
+      };
       status.textContent = "Checking " + name + "…";
       try {
         const { rows, collection, partial } = await lookup();
         if (!live()) return;
         if (!rows.length) {
-          status.textContent = partial
-            ? name + " is partially unavailable."
-            : "No matches at " + name + ".";
+          if (partial) unavailable();
+          else status.textContent = "No matches at " + name + ".";
           return;
         }
         const title = collection
@@ -242,8 +255,7 @@ export function discovery(service, launch, signal) {
         }
         return true;
       } catch {
-        if (live())
-          status.textContent = name + " is unavailable. Try again later.";
+        if (live()) unavailable();
       }
     }
     button.onclick = async () => {

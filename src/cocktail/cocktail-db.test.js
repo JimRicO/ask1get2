@@ -148,3 +148,26 @@ test("A missing brand directory leaves available recipes searchable and retries 
   }
   expect(paths.filter((p) => p === "/brands/")).toHaveLength(2);
 });
+
+test("A slow Cocktail DB page gets one retry before reporting a partial directory", async () => {
+  let attempts = 0;
+  const read = catalogue(async (path) => {
+    if (path === "/recipes/") {
+      if (++attempts === 2) return card;
+    }
+    throw new DOMException("Timed out", "TimeoutError");
+  });
+  const result = await searchCocktailDB({ query: "margarita" }, read);
+  expect(result.rows[0].slug).toBe("margarita");
+  expect(result.partial).toBe(true);
+  expect(attempts).toBe(2);
+  let failures = 0;
+  const failed = catalogue(async () => {
+    failures++;
+    throw new DOMException("Timed out", "TimeoutError");
+  });
+  await expect(
+    failed({ section: "recipes", slug: "margarita" }),
+  ).rejects.toThrow("Timed out");
+  expect(failures).toBe(2);
+});
